@@ -28,7 +28,7 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
 
 ## Installation
 
-1. Copy the `PetBeacon` folder into your WoW Forever `Interface/AddOns/` directory:
+1. Copy the `PetBeacon/` folder from this repository into your WoW Forever `Interface/AddOns/` directory:
    ```text
    <WoW Forever>/Interface/AddOns/PetBeacon/
    ├── PetBeacon.toc
@@ -68,7 +68,7 @@ The Options panel also displays a live status banner indicating whether Friendly
 
 ## Architecture
 
-Load order defined in `PetBeacon.toc` (foundation → presentation → wiring):
+Load order defined in `PetBeacon/PetBeacon.toc` (foundation → presentation → wiring):
 
 1. `Core.lua` — Account-wide `PetBeaconDB` initialization/defaults, demon icon resolution, Passive/Low-HP/combat-safe range evaluation, and nameplate CVar status helpers.
 2. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, alert pulse animations, and `UIParent`-parented nameplate anchoring.

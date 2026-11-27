@@ -7,11 +7,11 @@ description: Guides modular file organization, .toc load-order conventions, shar
 
 Keep the addon easy to navigate, token-efficient for targeted edits, and well within WoW Lua 5.1 compiler limits while allowing the file and folder structure to evolve naturally.
 
-## 1. Discover Structure from `<AddonName>.toc`
+## 1. Discover Structure from `<AddonName>/<AddonName>.toc`
 
-The root `<AddonName>.toc` file is the single source of truth for active modules and their execution load order. Before placing new code or creating/removing files:
+The addon lives in the `<AddonName>/` subfolder (e.g., `PetBeacon/`) so it can be copied, zipped, or junctioned cleanly into `Interface/AddOns/` without repository dev files. `<AddonName>/<AddonName>.toc` is the single source of truth for active modules and their execution load order. Before placing new code or creating/removing files:
 
-1. Inspect `<AddonName>.toc` and the 1-line header comment at the top of each `.lua` file to understand existing module boundaries.
+1. Inspect `<AddonName>/<AddonName>.toc` and the 1-line header comment at the top of each `.lua` file to understand existing module boundaries.
 2. Keep `.toc` load order flowing from **foundation → domain logic → UI → event/command wiring** (exact filenames and subdirectories can vary by project):
     - **Foundation (e.g., `Core.lua`, `Init.lua`, `Utils.lua`):** SavedVariables initialization/defaults, shared state, general utilities, unit/API wrappers, and core data models.
     - **Domain Modules (e.g., feature-specific `.lua` files):** Self-contained feature logic, combat log/chat parsing, addon comms/sync, or specialized subsystems.
