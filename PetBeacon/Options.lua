@@ -247,6 +247,7 @@ local function CreatePreviewStage(parent)
     local mockName = mockPlate:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     mockName:SetPoint("BOTTOM", mockPlate, "TOP", 0, 2)
     mockName:SetText("|cff4dff79Active Demon|r")
+    mockPlate.nameText = mockName
 
     local mockBarBg = mockPlate:CreateTexture(nil, "BACKGROUND")
     mockBarBg:SetAllPoints(mockPlate)
@@ -300,6 +301,17 @@ function PB.RefreshPreview()
     local db = PB.db or PB.DEFAULTS
     previewPlaceholder:Hide()
     previewMockPlate:Show()
+    if db.hidePetNameplate then
+        previewMockPlate:SetAlpha(0.28)
+        if previewMockPlate.nameText then
+            previewMockPlate.nameText:SetText("|cff9a9aa8Active Demon (Hidden)|r")
+        end
+    else
+        previewMockPlate:SetAlpha(1.0)
+        if previewMockPlate.nameText then
+            previewMockPlate.nameText:SetText("|cff4dff79Active Demon|r")
+        end
+    end
     previewStateText:Show()
 
     previewBeacon:ApplySize(db.size)
@@ -343,6 +355,10 @@ function PB.RefreshOptionsUI()
     local db = PB.db
 
     controls.enabled:SetChecked(db.enabled)
+    controls.hidePetNameplate:SetChecked(db.hidePetNameplate)
+    if controls.hidePetNameplateLabel then
+        controls.hidePetNameplateLabel:SetFontObject(db.enabled and "GameFontNormal" or "GameFontDisable")
+    end
     controls.iconStyle.text:SetText(GetIconStyleLabel(db.iconStyle))
     controls.size.slider:SetValue(db.size)
     controls.size.valueText:SetText(controls.size.formatFn(db.size))
@@ -380,7 +396,7 @@ function PB.InitOptions()
     -- Friendly Nameplates status banner
     local statusBox = CreateFrame("Frame", nil, panel)
     statusBox:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 0, -10)
-    statusBox:SetSize(575, 28)
+    statusBox:SetSize(575, 34)
 
     local statusBg = statusBox:CreateTexture(nil, "BACKGROUND")
     statusBg:SetAllPoints(statusBox)
@@ -391,25 +407,61 @@ function PB.InitOptions()
     statusText:SetPoint("LEFT", statusBox, "LEFT", 10, 0)
     statusText:SetPoint("RIGHT", statusBox, "RIGHT", -10, 0)
     statusText:SetJustifyH("LEFT")
+    statusText:SetWordWrap(true)
 
     -- Enable PetBeacon checkbox
     local enableCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     enableCheck:SetSize(26, 26)
-    enableCheck:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", -2, -12)
+    enableCheck:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", -2, -10)
     local enableLabel = enableCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     enableLabel:SetPoint("LEFT", enableCheck, "RIGHT", 6, 0)
     enableLabel:SetText("Enable PetBeacon")
     enableCheck:SetScript("OnClick", function(self)
         CloseDropdownMenu()
-        PB.SetSetting("enabled", self:GetChecked())
+        local checked = self:GetChecked()
+        PB.SetSetting("enabled", checked)
+        if controls.hidePetNameplateLabel then
+            controls.hidePetNameplateLabel:SetFontObject(checked and "GameFontNormal" or "GameFontDisable")
+        end
     end)
     controls.enabled = enableCheck
+
+    -- Hide Own Pet Nameplate checkbox
+    local hidePlateCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    hidePlateCheck:SetSize(26, 26)
+    hidePlateCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 0, -2)
+    local hidePlateLabel = hidePlateCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hidePlateLabel:SetPoint("LEFT", hidePlateCheck, "RIGHT", 6, 0)
+    hidePlateLabel:SetText("Hide Own Pet Nameplate")
+    hidePlateCheck:SetScript("OnClick", function(self)
+        CloseDropdownMenu()
+        PB.SetSetting("hidePetNameplate", self:GetChecked())
+    end)
+    hidePlateCheck:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Hide Own Pet Nameplate", 1, 1, 1)
+        GameTooltip:AddLine(
+            "Hides your own pet's Blizzard or EllesmereUI nameplate while PetBeacon is enabled so only the beacon appears. Other players' pets and NPCs are unaffected.",
+            0.85, 0.85, 0.90, true
+        )
+        GameTooltip:Show()
+    end)
+    hidePlateCheck:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    controls.hidePetNameplate = hidePlateCheck
+    controls.hidePetNameplateLabel = hidePlateLabel
 
     -- Icon Style dropdown
     local iconStyleDrop = CreateCustomDropdown(panel, "Icon Style", function(value)
         PB.SetSetting("iconStyle", value)
     end)
-    iconStyleDrop:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 2, -10)
+    iconStyleDrop:SetPoint("TOPLEFT", hidePlateCheck, "BOTTOMLEFT", 2, -8)
     controls.iconStyle = iconStyleDrop
 
     -- Beacon Size slider
@@ -418,7 +470,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("size", v)
     end)
-    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -12)
+    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -10)
     controls.size = sizeSlider
 
     -- Vertical Offset (Y) slider
@@ -427,7 +479,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("offsetY", v)
     end)
-    offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -10)
+    offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -8)
     controls.offsetY = offsetYSlider
 
     -- Horizontal Offset (X) slider
@@ -436,7 +488,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("offsetX", v)
     end)
-    offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -10)
+    offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -8)
     controls.offsetX = offsetXSlider
 
     -- Normal Opacity slider
@@ -445,7 +497,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("opacity", v)
     end)
-    opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -10)
+    opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -8)
     controls.opacity = opacitySlider
 
     -- Low Health Alert slider
@@ -457,7 +509,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("lowHealthThreshold", v)
     end)
-    lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -10)
+    lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -8)
     controls.lowHealth = lowHealthSlider
 
     -- Embedded Live Preview stage (right column)

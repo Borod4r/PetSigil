@@ -56,6 +56,7 @@ local function RegisterWarlockEvents()
     eventFrame:RegisterEvent("PET_UI_UPDATE")
     eventFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     eventFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+    eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
     eventFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
     eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -75,6 +76,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
 
         PB.InitDB()
+        PB.DetectEllesmereUI()
+        PB.InstallNamePlateDriverHooks()
         PB.InitOptions()
         RegisterWarlockEvents()
         SchedulePetRefresh(true)
@@ -110,6 +113,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                     PB.petPlateUnit = arg1
                 end
                 SchedulePetRefresh(true)
+                -- Catch addon child frames (e.g. EllesmereUINameplates FriendlyFrame / overlay)
+                -- attached by handlers that run after PetBeacon on the same event
+                C_Timer.After(0, function()
+                    PB.RefreshBeacon(false)
+                end)
                 if PB.RefreshStatusNote then
                     PB.RefreshStatusNote()
                 end
@@ -128,8 +136,17 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                 if arg1 == PB.petPlateUnit then
                     PB.petPlateUnit = nil
                 end
+                PB.RestorePetNamePlate()
                 SchedulePetRefresh(false)
             end
+        end
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        if PB.db and PB.db.enabled and PB.db.hidePetNameplate and PB.HasActivePet() then
+            PB.RefreshBeacon(false)
+            -- EllesmereUINameplates runs a C_Timer.After(0) name-only overlay pass on target change
+            C_Timer.After(0, function()
+                PB.RefreshBeacon(false)
+            end)
         end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
         PB.petPlateUnit = nil

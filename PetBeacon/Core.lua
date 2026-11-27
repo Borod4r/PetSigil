@@ -9,6 +9,7 @@ PB.ICON_STYLE_STATIC = "static"
 
 PB.DEFAULTS = {
     enabled = true,
+    hidePetNameplate = true,
     iconStyle = PB.ICON_STYLE_DEMON,
     size = 34,
     offsetY = 12,
@@ -49,6 +50,8 @@ PB.petPlateUnit = nil
 PB.petPlateForbidden = false
 PB.previewEnabled = false
 PB.settingsCategory = nil
+PB.ellesmereUIInstalled = false
+PB.ellesmereNameplatesLoaded = false
 
 local CIRCLE_MASK_PATH = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 local CLASS_CREST_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
@@ -235,6 +238,9 @@ function PB.InitDB()
     if type(db.enabled) ~= "boolean" then
         db.enabled = PB.DEFAULTS.enabled
     end
+    if type(db.hidePetNameplate) ~= "boolean" then
+        db.hidePetNameplate = PB.DEFAULTS.hidePetNameplate
+    end
     if db.iconStyle ~= PB.ICON_STYLE_DEMON and db.iconStyle ~= PB.ICON_STYLE_STATIC then
         db.iconStyle = PB.DEFAULTS.iconStyle
     end
@@ -276,7 +282,7 @@ function PB.SetSetting(key, value)
         if value ~= PB.ICON_STYLE_DEMON and value ~= PB.ICON_STYLE_STATIC then
             value = PB.DEFAULTS.iconStyle
         end
-    elseif key == "enabled" then
+    elseif key == "enabled" or key == "hidePetNameplate" then
         value = not not value
     end
 
@@ -290,6 +296,9 @@ function PB.SetSetting(key, value)
     end
     if PB.SyncTickerState then
         PB.SyncTickerState()
+    end
+    if PB.RefreshStatusNote then
+        PB.RefreshStatusNote()
     end
     if PB.RefreshPreview then
         PB.RefreshPreview()
@@ -537,15 +546,61 @@ local function GetOptionalCVarBool(cvarName)
     return nil
 end
 
+local function IsAddOnLoadedSafe(name)
+    if C_AddOns and C_AddOns.IsAddOnLoaded then
+        return C_AddOns.IsAddOnLoaded(name) == true
+    end
+    if IsAddOnLoaded then
+        local loaded = IsAddOnLoaded(name)
+        return loaded == true or loaded == 1
+    end
+    return false
+end
+
+local function DoesAddOnExistSafe(name)
+    if C_AddOns and C_AddOns.DoesAddOnExist then
+        return C_AddOns.DoesAddOnExist(name) == true
+    end
+    if C_AddOns and C_AddOns.GetAddOnInfo then
+        return C_AddOns.GetAddOnInfo(name) ~= nil
+    end
+    if GetAddOnInfo then
+        return GetAddOnInfo(name) ~= nil
+    end
+    return false
+end
+
+function PB.DetectEllesmereUI()
+    local npLoaded = IsAddOnLoadedSafe("EllesmereUINameplates")
+    local uiLoaded = IsAddOnLoadedSafe("EllesmereUI")
+    local uiInstalled = npLoaded or uiLoaded
+        or DoesAddOnExistSafe("EllesmereUINameplates")
+        or DoesAddOnExistSafe("EllesmereUI")
+
+    PB.ellesmereNameplatesLoaded = npLoaded
+    PB.ellesmereUIInstalled = uiInstalled
+    return npLoaded, uiInstalled
+end
+
 function PB.GetFriendlyNameplateStatus()
+    local euiNP = PB.DetectEllesmereUI()
     local friendsOn = GetOptionalCVarBool("nameplateShowFriends")
+    if friendsOn == nil then
+        friendsOn = GetOptionalCVarBool("nameplateShowFriendlyPlayers")
+    end
     if friendsOn == false then
+        if euiNP then
+            return "DISABLED", "|cffffa834Friendly Nameplates: Disabled|r — Enable Friendly Nameplates (Shift+V) in WoW Options or EllesmereUI (/eui) to display the beacon."
+        end
         return "DISABLED", "|cffffa834Friendly Nameplates: Disabled|r — Enable Friendly Nameplates (Shift+V) in WoW Options to display the beacon."
     end
 
     local petsOn = GetOptionalCVarBool("nameplateShowFriendlyPets")
     local minionsOn = GetOptionalCVarBool("nameplateShowFriendlyMinions")
     if petsOn == false or (petsOn == nil and minionsOn == false) then
+        if euiNP then
+            return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Enable Show Friendly Pet Nameplates in EllesmereUI (/eui) or WoW Options."
+        end
         return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Enable Friendly Minion/Pet Nameplates in WoW Options to display the beacon."
     end
 
@@ -553,5 +608,16 @@ function PB.GetFriendlyNameplateStatus()
         return "FORBIDDEN", "|cffffa834Instance Restriction:|r Friendly nameplates are restricted by the client in this instance."
     end
 
+    local hidePet = PB.db and PB.db.hidePetNameplate
+    if euiNP then
+        if hidePet then
+            return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — EllesmereUI Nameplates detected (own pet plate hidden)."
+        end
+        return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — EllesmereUI Nameplates detected."
+    end
+
+    if hidePet then
+        return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Own pet nameplate hidden; showing PetBeacon only."
+    end
     return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Beacon will appear above your summoned demon."
 end

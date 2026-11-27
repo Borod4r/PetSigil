@@ -1,6 +1,6 @@
 # PetBeacon
 
-A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Forever (`1.60.1` / Interface `16001`)** that displays a customizable circular tracking beacon directly above your active Warlock demon in 3D world space—without modifying or interfering with your existing nameplates.
+A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Forever (`1.60.1` / Interface `16001`)** that displays a customizable circular tracking beacon directly above your active Warlock demon in 3D world space—and can hide your own pet's Blizzard or **EllesmereUI Nameplates** plate so only the beacon appears.
 
 - **Zero external dependencies**
 - **Warlock-only:** Stays completely dormant on non-Warlock characters (no runtime events, frames, or Options panel registered)
@@ -21,7 +21,7 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
 | **3** | **Out of Range** | Pet moves beyond ~28 yd (hybrid combat-safe check) | **Warlock Violet** ring dimmed to `55%` opacity |
 | **4 (Default)** | **Normal Active** | Pet is alive, healthy, in range, and Defensive/Aggressive | **Warlock Violet** ring at configured opacity (default `95%`) |
 
-- **Non-Interference:** Never alters, hides, or overrides Blizzard or third-party nameplates or client CVars.
+- **Own-Pet Nameplate Hiding & EllesmereUI Compatibility:** Enabled by default (**Hide Own Pet Nameplate**), cleanly suppresses only your own demon's nameplate—supporting Blizzard Default, **EllesmereUI Nameplates** (both Health-Bar and Name-Only modes), and other nameplate addons—so only PetBeacon shows (even while targeted). Automatically restores pooled/recycled frames on unit removal, pet dismissal, or disable, and never alters client CVars or other units' nameplates.
 - **Automatic Lifecycle Handling:** Cleanly appears and hides across summoning, dismissing, enslaving, mounting, flight paths, pet death, and zone transitions.
 
 ---
@@ -53,16 +53,17 @@ All changes apply immediately in real time and persist in `PetBeaconDB` (account
 
 | Setting | Control | Default | Range / Options | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **Enable PetBeacon** | Checkbox | Checked | On / Off | Globally enables or disables the world-space pet beacon. |
+| **Enable PetBeacon** | Checkbox | Checked | On / Off | Globally enables or disables the world-space pet beacon (unchecking also restores your pet's nameplate). |
+| **Hide Own Pet Nameplate** | Checkbox | Checked | On / Off | Hides your own pet's Blizzard or EllesmereUI nameplate while PetBeacon is enabled so only the beacon appears. |
 | **Icon Style** | Dropdown | `Active Demon` | `Active Demon`, `Static Marker` | Switches between the active demon's summon icon and the static Warlock crest. |
 | **Beacon Size** | Slider | `34 px` | `16 px` – `64 px` (step `1`) | Sets the diameter of the circular beacon. |
 | **Vertical Offset (Y)** | Slider | `12 px` | `-50 px` – `100 px` (step `1`) | Adjusts vertical distance above the pet's nameplate anchor. |
 | **Horizontal Offset (X)** | Slider | `0 px` | `-50 px` – `50 px` (step `1`) | Adjusts horizontal alignment relative to center. |
 | **Normal Opacity** | Slider | `95%` | `20%` – `100%` (step `5%`) | Sets beacon opacity during normal active states. |
 | **Low Health Alert** | Slider | `35%` | `0%` – `90%` (step `5%`) | Triggers the pulsing Amber/Orange ring below this HP% (`0%` disables). |
-| **Preview Beacon** | Toggle Button | Off | On / Off | Displays an unobstructed live preview inside the Options panel (while also updating the active world-space beacon); automatically resets Off when the Options window closes. |
+| **Preview Beacon** | Toggle Button | Off | On / Off | Displays an unobstructed live preview inside the Options panel (dimming the mock nameplate with a `(Hidden)` label when **Hide Own Pet Nameplate** is checked); automatically resets Off when the Options window closes. |
 
-The Options panel also displays a live status banner indicating whether Friendly Nameplates (and Friendly Pet/Minion Nameplates) are active or restricted by an instance.
+The Options panel also displays a live status banner indicating whether Friendly Nameplates (and Friendly Pet/Minion Nameplates) are active or restricted by an instance, detects **EllesmereUI Nameplates** (`EllesmereUINameplates`) when loaded, and tailors setup guidance accordingly.
 
 ---
 
@@ -70,17 +71,17 @@ The Options panel also displays a live status banner indicating whether Friendly
 
 Load order defined in `PetBeacon/PetBeacon.toc` (foundation → presentation → wiring):
 
-1. `Core.lua` — Account-wide `PetBeaconDB` initialization/defaults, demon icon resolution, Passive/Low-HP/combat-safe range evaluation, and nameplate CVar status helpers.
-2. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, alert pulse animations, and `UIParent`-parented nameplate anchoring.
-3. `Options.lua` — Native **Options → Addons → PetBeacon** panel, sliders/dropdown/checkbox controls, embedded live preview stage, status banner, and **Defaults** callback.
-4. `Events.lua` — Warlock class gate, event dispatcher, lightweight `0.15s` active-pet polling ticker, and `/pb` / `/petbeacon` slash commands.
+1. `Core.lua` — Account-wide `PetBeaconDB` initialization/defaults, demon icon resolution, Passive/Low-HP/combat-safe range evaluation, EllesmereUI detection, and nameplate CVar status helpers.
+2. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, alert pulse animations, `UIParent`-parented nameplate anchoring, and safe own-pet nameplate suppression/restoration (including `NamePlateDriverFrame` hooks).
+3. `Options.lua` — Native **Options → Addons → PetBeacon** panel, checkboxes/sliders/dropdown controls, embedded live preview stage (with hidden-plate ghost preview), EllesmereUI-aware status banner, and **Defaults** callback.
+4. `Events.lua` — Warlock class gate, event dispatcher (including target-change suppression sync), lightweight `0.15s` active-pet polling ticker, and `/pb` / `/petbeacon` slash commands.
 
 ---
 
 ## Known Constraints & Edge Cases
 
-- **Friendly Nameplate Prerequisite:** Because PetBeacon never overrides client settings, the beacon only appears when Friendly Nameplates (and Friendly Minion/Pet Nameplates) are enabled by the user.
-- **Instance Friendly Nameplate Restrictions:** If the client marks friendly nameplates as protected/forbidden (`:IsForbidden()`) inside dungeons, raids, or PvP instances, PetBeacon hides cleanly with zero errors and notes the restriction in the Options status banner.
+- **Friendly Nameplate Prerequisite:** Because PetBeacon never overrides client CVars or EllesmereUI settings automatically, the beacon only appears when Friendly Nameplates and Friendly Pet/Minion Nameplates are enabled (in WoW Options or via **EllesmereUI** `/eui` when installed). Even when **Hide Own Pet Nameplate** is checked, WoW must still create the underlying pet nameplate so PetBeacon has a 3D anchor.
+- **Instance Friendly Nameplate Restrictions:** If the client marks friendly nameplates as protected/forbidden (`:IsForbidden()`) inside dungeons, raids, or PvP instances, PetBeacon hides cleanly without touching the forbidden plate and notes the restriction in the Options status banner.
 - **Combat Range Detection:** Uses `CheckInteractDistance("pet", 4)` (~28 yd) out of combat and automatically switches to known Warlock friendly spell range checks (`Unending Breath`, `Detect Invisibility`, `Health Funnel`, falling back to `UnitInRange`) during combat to avoid protected API blocks.
 - **Secret Values Compatibility:** Guards all pet health, unit, and range queries with `issecretvalue` / `canaccessvalue` checks so client-protected secret values never raise Lua errors. When pet health is returned as a secret number, the Low Health amber alert ring, pulse, and opacity override are driven natively via `UnitHealthPercent` and `C_CurveUtil` step curves (falling back gracefully if curve APIs are unavailable).
 - **Camera & Crowd Culling:** When the pet moves behind the camera, beyond nameplate draw distance, or is culled by the client's simultaneous nameplate cap (~40 units), the beacon pauses until the pet's nameplate reappears.

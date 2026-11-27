@@ -1,10 +1,236 @@
--- PetBeacon: Circular world-space beacon widget, pulse animations, and nameplate anchoring
+-- PetBeacon: Circular world-space beacon widget, pulse animations, nameplate anchoring, and own-pet plate hiding
 local _, PB = ...
 
 local worldBeacon = nil
 local anchoredPlate = nil
 local anchoredOffsetX = nil
 local anchoredOffsetY = nil
+
+-- Weak external tracking for own-pet nameplate suppression (never writes fields onto Blizzard/addon frames)
+local suppressedPlate = nil
+local suppressedChildren = setmetatable({}, { __mode = "k" })
+local hookedPlates = setmetatable({}, { __mode = "k" })
+local hookedChildren = setmetatable({}, { __mode = "k" })
+local driverHooksInstalled = false
+local alphaGuard = false
+
+local function IsFrameAccessible(frame)
+    if not frame then
+        return false
+    end
+    if frame.IsForbidden and frame:IsForbidden() then
+        return false
+    end
+    return true
+end
+
+local function SetAlphaGuarded(frame, alpha)
+    if not IsFrameAccessible(frame) or not frame.SetAlpha then
+        return
+    end
+    alphaGuard = true
+    pcall(frame.SetAlpha, frame, alpha)
+    alphaGuard = false
+end
+
+local function ShouldRestoreChildAlpha(child, oldPlate)
+    if not IsFrameAccessible(child) then
+        return false
+    end
+    local parent = child.GetParent and child:GetParent() or nil
+    if parent == nil or parent == oldPlate or parent == UIParent then
+        return true
+    end
+    if parent.IsShown and parent:IsShown() then
+        return true
+    end
+    return false
+end
+
+local function HookSuppressedChild(child)
+    if hookedChildren[child] or not hooksecurefunc then
+        return
+    end
+    hookedChildren[child] = true
+
+    if child.SetAlpha then
+        hooksecurefunc(child, "SetAlpha", function(self)
+            if alphaGuard then
+                return
+            end
+            local ownerPlate = suppressedChildren[self]
+            if ownerPlate and suppressedPlate == ownerPlate
+                and self.GetParent and self:GetParent() == ownerPlate then
+                SetAlphaGuarded(self, 0)
+            end
+        end)
+    end
+
+    if child.Show then
+        hooksecurefunc(child, "Show", function(self)
+            if alphaGuard then
+                return
+            end
+            local ownerPlate = suppressedChildren[self]
+            if ownerPlate and suppressedPlate == ownerPlate
+                and self.GetParent and self:GetParent() == ownerPlate then
+                SetAlphaGuarded(self, 0)
+            end
+        end)
+    end
+
+    if child.SetParent then
+        hooksecurefunc(child, "SetParent", function(self, newParent)
+            if alphaGuard then
+                return
+            end
+            local ownerPlate = suppressedChildren[self]
+            if ownerPlate and newParent ~= ownerPlate then
+                suppressedChildren[self] = nil
+                if newParent == UIParent or (newParent and newParent.IsShown and newParent:IsShown()) then
+                    SetAlphaGuarded(self, 1)
+                end
+            end
+        end)
+    end
+end
+
+local function SuppressChildFrame(child, ownerPlate)
+    if not IsFrameAccessible(child) or child == worldBeacon then
+        return
+    end
+    suppressedChildren[child] = ownerPlate
+    HookSuppressedChild(child)
+    SetAlphaGuarded(child, 0)
+end
+
+local function HookSuppressedPlate(plate)
+    if hookedPlates[plate] then
+        return
+    end
+    hookedPlates[plate] = true
+
+    if hooksecurefunc and plate.SetAlpha then
+        hooksecurefunc(plate, "SetAlpha", function(self)
+            if alphaGuard then
+                return
+            end
+            if suppressedPlate == self then
+                SetAlphaGuarded(self, 0)
+            end
+        end)
+    end
+
+    if plate.HookScript then
+        pcall(plate.HookScript, plate, "OnHide", function(self)
+            if suppressedPlate == self then
+                PB.RestorePetNamePlate()
+            end
+        end)
+    end
+end
+
+function PB.RestorePetNamePlate()
+    local oldPlate = suppressedPlate
+    suppressedPlate = nil
+
+    local childrenToRestore = {}
+    for child in pairs(suppressedChildren) do
+        childrenToRestore[#childrenToRestore + 1] = child
+        suppressedChildren[child] = nil
+    end
+
+    if oldPlate and IsFrameAccessible(oldPlate) then
+        SetAlphaGuarded(oldPlate, 1)
+    end
+
+    for i = 1, #childrenToRestore do
+        local child = childrenToRestore[i]
+        if ShouldRestoreChildAlpha(child, oldPlate) then
+            SetAlphaGuarded(child, 1)
+        end
+    end
+end
+
+function PB.SuppressPetNamePlate(plate)
+    if not IsFrameAccessible(plate) then
+        PB.RestorePetNamePlate()
+        return
+    end
+
+    if suppressedPlate and suppressedPlate ~= plate then
+        PB.RestorePetNamePlate()
+    end
+
+    suppressedPlate = plate
+    HookSuppressedPlate(plate)
+    SetAlphaGuarded(plate, 0)
+
+    if plate.UnitFrame and IsFrameAccessible(plate.UnitFrame)
+        and plate.UnitFrame.GetParent and plate.UnitFrame:GetParent() == plate then
+        SuppressChildFrame(plate.UnitFrame, plate)
+    end
+
+    if plate.GetChildren then
+        local numChildren = select("#", plate:GetChildren())
+        for i = 1, numChildren do
+            local child = select(i, plate:GetChildren())
+            SuppressChildFrame(child, plate)
+        end
+    end
+end
+
+function PB.InstallNamePlateDriverHooks()
+    if driverHooksInstalled or not (NamePlateDriverFrame and hooksecurefunc) then
+        return
+    end
+    driverHooksInstalled = true
+
+    if NamePlateDriverFrame.OnNamePlateAdded then
+        hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
+            if not PB.isWarlock or not PB.db or not PB.IsSafeValue(unit) or type(unit) ~= "string" then
+                return
+            end
+
+            local ok, isPet = pcall(UnitIsUnit, unit, "pet")
+            local isOwnPet = ok and PB.IsSafeValue(isPet) and isPet == true
+
+            -- If Blizzard recycled our previously suppressed plate for a different unit, restore immediately
+            if suppressedPlate and not isOwnPet and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+                local addedPlate = C_NamePlate.GetNamePlateForUnit(unit)
+                if addedPlate == suppressedPlate then
+                    PB.RestorePetNamePlate()
+                end
+            end
+
+            if isOwnPet and PB.db.enabled and PB.db.hidePetNameplate and PB.HasActivePet() then
+                PB.petPlateUnit = unit
+                local plate = PB.FindPetNamePlate()
+                if plate then
+                    PB.SuppressPetNamePlate(plate)
+                end
+            end
+        end)
+    end
+
+    if NamePlateDriverFrame.OnNamePlateRemoved then
+        hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
+            if not suppressedPlate or not PB.IsSafeValue(unit) then
+                return
+            end
+            if unit == PB.petPlateUnit then
+                PB.RestorePetNamePlate()
+                return
+            end
+            if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+                local livePetPlate = C_NamePlate.GetNamePlateForUnit("pet")
+                if livePetPlate ~= suppressedPlate then
+                    PB.RestorePetNamePlate()
+                end
+            end
+        end)
+    end
+end
 
 local function ApplyCircleMask(frame, texture)
     if not frame.CreateMaskTexture then
@@ -250,6 +476,7 @@ local function EnsureWorldBeacon()
 end
 
 function PB.HideBeacon()
+    PB.RestorePetNamePlate()
     anchoredPlate = nil
     anchoredOffsetX = nil
     anchoredOffsetY = nil
@@ -303,6 +530,12 @@ function PB.RefreshBeacon(forceLayout)
     if not plate or not plate:IsShown() then
         PB.HideBeacon()
         return
+    end
+
+    if PB.db.hidePetNameplate then
+        PB.SuppressPetNamePlate(plate)
+    else
+        PB.RestorePetNamePlate()
     end
 
     local beacon = EnsureWorldBeacon()
