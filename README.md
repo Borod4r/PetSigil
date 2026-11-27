@@ -1,1 +1,85 @@
 # PetBeacon
+
+A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Forever (`1.60.1` / Interface `16001`)** that displays a customizable circular tracking beacon directly above your active Warlock demon in 3D world space—without modifying or interfering with your existing nameplates.
+
+- **Zero external dependencies**
+- **Warlock-only:** Stays completely dormant on non-Warlock characters (no runtime events, frames, or Options panel registered)
+- **Account-wide settings:** Stored in `PetBeaconDB`
+
+---
+
+## Features
+
+- **World-Space Circular Beacon:** Floats centered above your summoned or enslaved demon's nameplate anchor, strictly click-through (`EnableMouse(false)`) and rendered on the `BACKGROUND` strata behind unit frames, bags, menus, and tooltips.
+- **Dynamic Demon or Static Icon:** Automatically displays crisp summon/ability icons for **Imp**, **Voidwalker**, **Succubus/Incubus**, **Felhunter**, **Felguard**, **Infernal**, **Doomguard**, and **Enslaved Demons**, or locks to a static **Warlock Class Crest** marker.
+- **Prioritized Status Ring Alerts:** High-contrast circular ring with a subtle dark outer outline and gentle pulse on urgent alerts:
+
+| Priority | Condition | Trigger | Visual Behavior |
+| :--- | :--- | :--- | :--- |
+| **1 (Highest)** | **Passive Stance** | Pet is set to Passive mode | Bright **Red** ring at `100%` opacity with gentle pulse |
+| **2** | **Low Health** | Pet HP drops below configured threshold (default `35%`) | Bright **Amber/Orange** ring at `100%` opacity with gentle pulse |
+| **3** | **Out of Range** | Pet moves beyond ~28 yd (hybrid combat-safe check) | **Warlock Violet** ring dimmed to `55%` opacity |
+| **4 (Default)** | **Normal Active** | Pet is alive, healthy, in range, and Defensive/Aggressive | **Warlock Violet** ring at configured opacity (default `95%`) |
+
+- **Non-Interference:** Never alters, hides, or overrides Blizzard or third-party nameplates or client CVars.
+- **Automatic Lifecycle Handling:** Cleanly appears and hides across summoning, dismissing, enslaving, mounting, flight paths, pet death, and zone transitions.
+
+---
+
+## Installation
+
+1. Copy the `PetBeacon` folder into your WoW Forever `Interface/AddOns/` directory:
+   ```text
+   <WoW Forever>/Interface/AddOns/PetBeacon/
+   ├── PetBeacon.toc
+   ├── Core.lua
+   ├── Beacon.lua
+   ├── Options.lua
+   └── Events.lua
+   ```
+2. Restart the game or run `/reload`.
+3. Ensure **Friendly Nameplates** (and Friendly Pet/Minion Nameplates) are enabled in WoW's interface options (default keybind: `Shift+V`).
+
+---
+
+## Configuration
+
+Open settings via **Esc → Options → Addons → PetBeacon**, or use the slash commands:
+
+- `/pb` — Opens **Options → Addons → PetBeacon** directly (prints a Warlock-only notice on non-Warlock characters)
+- `/petbeacon` — Alias for `/pb`
+
+All changes apply immediately in real time and persist in `PetBeaconDB` (account-wide). Clicking the native **Defaults** button restores all factory values.
+
+| Setting | Control | Default | Range / Options | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| **Enable PetBeacon** | Checkbox | Checked | On / Off | Globally enables or disables the world-space pet beacon. |
+| **Icon Style** | Dropdown | `Active Demon` | `Active Demon`, `Static Marker` | Switches between the active demon's summon icon and the static Warlock crest. |
+| **Beacon Size** | Slider | `34 px` | `16 px` – `64 px` (step `1`) | Sets the diameter of the circular beacon. |
+| **Vertical Offset (Y)** | Slider | `12 px` | `-50 px` – `100 px` (step `1`) | Adjusts vertical distance above the pet's nameplate anchor. |
+| **Horizontal Offset (X)** | Slider | `0 px` | `-50 px` – `50 px` (step `1`) | Adjusts horizontal alignment relative to center. |
+| **Normal Opacity** | Slider | `95%` | `20%` – `100%` (step `5%`) | Sets beacon opacity during normal active states. |
+| **Low Health Alert** | Slider | `35%` | `0%` – `90%` (step `5%`) | Triggers the pulsing Amber/Orange ring below this HP% (`0%` disables). |
+| **Preview Beacon** | Toggle Button | Off | On / Off | Displays an unobstructed live preview inside the Options panel (while also updating the active world-space beacon); automatically resets Off when the Options window closes. |
+
+The Options panel also displays a live status banner indicating whether Friendly Nameplates (and Friendly Pet/Minion Nameplates) are active or restricted by an instance.
+
+---
+
+## Architecture
+
+Load order defined in `PetBeacon.toc` (foundation → presentation → wiring):
+
+1. `Core.lua` — Account-wide `PetBeaconDB` initialization/defaults, demon icon resolution, Passive/Low-HP/combat-safe range evaluation, and nameplate CVar status helpers.
+2. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, alert pulse animations, and `UIParent`-parented nameplate anchoring.
+3. `Options.lua` — Native **Options → Addons → PetBeacon** panel, sliders/dropdown/checkbox controls, embedded live preview stage, status banner, and **Defaults** callback.
+4. `Events.lua` — Warlock class gate, event dispatcher, lightweight `0.15s` active-pet polling ticker, and `/pb` / `/petbeacon` slash commands.
+
+---
+
+## Known Constraints & Edge Cases
+
+- **Friendly Nameplate Prerequisite:** Because PetBeacon never overrides client settings, the beacon only appears when Friendly Nameplates (and Friendly Minion/Pet Nameplates) are enabled by the user.
+- **Instance Friendly Nameplate Restrictions:** If the client marks friendly nameplates as protected/forbidden (`:IsForbidden()`) inside dungeons, raids, or PvP instances, PetBeacon hides cleanly with zero errors and notes the restriction in the Options status banner.
+- **Combat Range Detection:** Uses `CheckInteractDistance("pet", 4)` (~28 yd) out of combat and automatically switches to known Warlock friendly spell range checks (`Unending Breath`, `Detect Invisibility`, `Health Funnel`, falling back to `UnitInRange`) during combat to avoid protected API blocks.
+- **Camera & Crowd Culling:** When the pet moves behind the camera, beyond nameplate draw distance, or is culled by the client's simultaneous nameplate cap (~40 units), the beacon pauses until the pet's nameplate reappears.

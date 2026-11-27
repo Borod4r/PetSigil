@@ -1,0 +1,446 @@
+-- PetBeacon: SavedVariables, defaults, demon icon detection, status evaluation, and nameplate CVar checks
+local addonName, PB = ...
+
+PB.ADDON_NAME = addonName
+PB.PREFIX = "|cffb266ffPetBeacon|r"
+
+PB.ICON_STYLE_DEMON = "demon"
+PB.ICON_STYLE_STATIC = "static"
+
+PB.DEFAULTS = {
+    enabled = true,
+    iconStyle = PB.ICON_STYLE_DEMON,
+    size = 34,
+    offsetY = 12,
+    offsetX = 0,
+    opacity = 95,
+    lowHealthThreshold = 35,
+}
+
+PB.LIMITS = {
+    size = { min = 16, max = 64, step = 1 },
+    offsetY = { min = -50, max = 100, step = 1 },
+    offsetX = { min = -50, max = 50, step = 1 },
+    opacity = { min = 20, max = 100, step = 5 },
+    lowHealthThreshold = { min = 0, max = 90, step = 5 },
+}
+
+PB.STATES = {
+    PASSIVE = "PASSIVE",
+    LOW_HEALTH = "LOW_HEALTH",
+    OUT_OF_RANGE = "OUT_OF_RANGE",
+    NORMAL = "NORMAL",
+}
+
+PB.RING_COLORS = {
+    PASSIVE = { r = 1.00, g = 0.20, b = 0.20 },
+    LOW_HEALTH = { r = 1.00, g = 0.62, b = 0.08 },
+    OUT_OF_RANGE = { r = 0.68, g = 0.36, b = 0.98 },
+    NORMAL = { r = 0.68, g = 0.36, b = 0.98 },
+}
+
+PB.OUT_OF_RANGE_ALPHA = 0.55
+
+-- Mutable runtime state shared across modules
+PB.db = nil
+PB.isWarlock = false
+PB.petPlate = nil
+PB.petPlateUnit = nil
+PB.petPlateForbidden = false
+PB.previewEnabled = false
+PB.settingsCategory = nil
+
+local CIRCLE_MASK_PATH = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+local CLASS_CREST_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+local ICON_CROP_DEFAULT = { 0.08, 0.92, 0.08, 0.92 }
+local ICON_CROP_WARLOCK_CREST = { 0.755, 0.975, 0.265, 0.485 }
+
+PB.CIRCLE_MASK_PATH = CIRCLE_MASK_PATH
+
+local DEMON_ICONS = {
+    imp = { spellID = 688, fallback = "Interface\\Icons\\Spell_Shadow_SummonImp" },
+    voidwalker = { spellID = 697, fallback = "Interface\\Icons\\Spell_Shadow_SummonVoidWalker" },
+    succubus = { spellID = 712, fallback = "Interface\\Icons\\Spell_Shadow_SummonSuccubus" },
+    incubus = { spellID = 713, fallback = "Interface\\Icons\\Spell_Shadow_SummonSuccubus" },
+    felhunter = { spellID = 691, fallback = "Interface\\Icons\\Spell_Shadow_SummonFelHunter" },
+    felguard = { spellID = 30146, fallback = "Interface\\Icons\\Spell_Shadow_SummonFelGuard" },
+    infernal = { spellID = 1122, fallback = "Interface\\Icons\\Spell_Shadow_SummonInfernal" },
+    doomguard = { spellID = 18540, fallback = "Interface\\Icons\\Spell_Shadow_AuraOfDarkness" },
+    enslaved = { spellID = 1098, fallback = "Interface\\Icons\\Spell_Shadow_EnslaveDemon" },
+}
+
+local FAMILY_TO_DEMON = {
+    ["imp"] = "imp",
+    ["voidwalker"] = "voidwalker",
+    ["succubus"] = "succubus",
+    ["incubus"] = "incubus",
+    ["felhunter"] = "felhunter",
+    ["felguard"] = "felguard",
+    ["infernal"] = "infernal",
+    ["doomguard"] = "doomguard",
+}
+
+-- Locale-independent signature pet spells (base spell IDs resolved to localized names on init)
+local PET_SIGNATURE_SPELLS = {
+    imp = { 3110, 6307, 2947, 4511 },             -- Firebolt, Blood Pact, Fire Shield, Phase Shift
+    voidwalker = { 3716, 7812, 17767, 17735 },    -- Torment, Sacrifice, Consume Shadows, Suffering
+    succubus = { 7814, 6360, 6358, 7870 },        -- Lash of Pain, Soothing Kiss, Seduction, Lesser Invisibility
+    felhunter = { 19505, 19480, 19244, 19478 },   -- Devour Magic, Paranoia, Spell Lock, Tainted Blood
+    felguard = { 30213, 33698, 30151, 32850 },    -- Cleave, Anguish, Intercept, Demonic Frenzy
+    infernal = { 19483, 20153 },                  -- Immolation
+    doomguard = { 24375, 20812, 4629, 17201 },    -- War Stomp, Cripple, Rain of Fire, Dispel Magic
+}
+
+-- Combat-safe friendly Warlock range check spells (ordered closest to ~28 yd first)
+local COMBAT_RANGE_SPELLS = {
+    5697,  -- Unending Breath (30 yd)
+    132,   -- Detect Lesser Invisibility (30 yd)
+    2970,  -- Detect Invisibility (30 yd)
+    11743, -- Detect Greater Invisibility (30 yd)
+    755,   -- Health Funnel (20-45 yd)
+}
+
+local petAbilityNameToDemon = {}
+local petAbilityIDToDemon = {}
+local signatureSpellsBuilt = false
+
+local function GetSpellTextureSafe(spellID, fallbackPath)
+    local tex
+    if C_Spell and C_Spell.GetSpellTexture then
+        tex = C_Spell.GetSpellTexture(spellID)
+    elseif GetSpellTexture then
+        tex = GetSpellTexture(spellID)
+    end
+    return tex or fallbackPath
+end
+
+local function GetSpellNameSafe(spellID)
+    if C_Spell and C_Spell.GetSpellName then
+        return C_Spell.GetSpellName(spellID)
+    elseif GetSpellInfo then
+        return (GetSpellInfo(spellID))
+    end
+    return nil
+end
+
+local function IsSpellKnownSafe(spellID)
+    if IsPlayerSpell and IsPlayerSpell(spellID) then
+        return true
+    end
+    if IsSpellKnown and IsSpellKnown(spellID) then
+        return true
+    end
+    return false
+end
+
+local function BuildSignatureSpellLookup()
+    if signatureSpellsBuilt then
+        return
+    end
+    signatureSpellsBuilt = true
+
+    for demonKey, spellIDs in pairs(PET_SIGNATURE_SPELLS) do
+        for i = 1, #spellIDs do
+            local spellID = spellIDs[i]
+            petAbilityIDToDemon[spellID] = demonKey
+            local spellName = GetSpellNameSafe(spellID)
+            if spellName and spellName ~= "" then
+                petAbilityNameToDemon[spellName] = demonKey
+            end
+        end
+    end
+end
+
+local function ClampStep(value, limits, fallback)
+    local n = tonumber(value)
+    if not n then
+        return fallback
+    end
+    if limits.step and limits.step > 0 then
+        n = math.floor((n / limits.step) + 0.5) * limits.step
+    end
+    if n < limits.min then
+        n = limits.min
+    elseif n > limits.max then
+        n = limits.max
+    end
+    return n
+end
+
+function PB.IsPlayerWarlock()
+    local _, classFile = UnitClass("player")
+    return classFile == "WARLOCK"
+end
+
+function PB.InitDB()
+    if type(PetBeaconDB) ~= "table" then
+        PetBeaconDB = {}
+    end
+
+    local db = PetBeaconDB
+    if type(db.enabled) ~= "boolean" then
+        db.enabled = PB.DEFAULTS.enabled
+    end
+    if db.iconStyle ~= PB.ICON_STYLE_DEMON and db.iconStyle ~= PB.ICON_STYLE_STATIC then
+        db.iconStyle = PB.DEFAULTS.iconStyle
+    end
+    db.size = ClampStep(db.size, PB.LIMITS.size, PB.DEFAULTS.size)
+    db.offsetY = ClampStep(db.offsetY, PB.LIMITS.offsetY, PB.DEFAULTS.offsetY)
+    db.offsetX = ClampStep(db.offsetX, PB.LIMITS.offsetX, PB.DEFAULTS.offsetX)
+    db.opacity = ClampStep(db.opacity, PB.LIMITS.opacity, PB.DEFAULTS.opacity)
+    db.lowHealthThreshold = ClampStep(db.lowHealthThreshold, PB.LIMITS.lowHealthThreshold, PB.DEFAULTS.lowHealthThreshold)
+
+    PB.db = db
+    return db
+end
+
+function PB.ResetDefaults()
+    if not PB.db then
+        PB.InitDB()
+    end
+    for k, v in pairs(PB.DEFAULTS) do
+        PB.db[k] = v
+    end
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(true)
+    end
+    if PB.SyncTickerState then
+        PB.SyncTickerState()
+    end
+    if PB.RefreshOptionsUI then
+        PB.RefreshOptionsUI()
+    end
+end
+
+function PB.SetSetting(key, value)
+    if not PB.db then
+        PB.InitDB()
+    end
+    if PB.LIMITS[key] then
+        value = ClampStep(value, PB.LIMITS[key], PB.DEFAULTS[key])
+    elseif key == "iconStyle" then
+        if value ~= PB.ICON_STYLE_DEMON and value ~= PB.ICON_STYLE_STATIC then
+            value = PB.DEFAULTS.iconStyle
+        end
+    elseif key == "enabled" then
+        value = not not value
+    end
+
+    if PB.db[key] == value then
+        return
+    end
+    PB.db[key] = value
+
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(true)
+    end
+    if PB.SyncTickerState then
+        PB.SyncTickerState()
+    end
+    if PB.RefreshPreview then
+        PB.RefreshPreview()
+    end
+end
+
+function PB.HasActivePet()
+    if not UnitExists("pet") then
+        return false
+    end
+    if UnitIsDeadOrGhost("pet") then
+        return false
+    end
+    local hp = UnitHealth("pet")
+    if hp and hp <= 0 then
+        return false
+    end
+    return true
+end
+
+function PB.DetectActiveDemonKey()
+    if not UnitExists("pet") then
+        return "imp"
+    end
+
+    local family = UnitCreatureFamily("pet")
+    if family and family ~= "" then
+        local mapped = FAMILY_TO_DEMON[string.lower(family)]
+        if mapped then
+            return mapped
+        end
+    end
+
+    BuildSignatureSpellLookup()
+
+    local numSlots = NUM_PET_ACTION_SLOTS or 10
+    for i = 1, numSlots do
+        local name, _, isToken, _, _, _, spellID = GetPetActionInfo(i)
+        if spellID and petAbilityIDToDemon[spellID] then
+            return petAbilityIDToDemon[spellID]
+        end
+        if name and not isToken and petAbilityNameToDemon[name] then
+            return petAbilityNameToDemon[name]
+        end
+    end
+
+    return "enslaved"
+end
+
+function PB.GetBeaconIconInfo(forPreview)
+    local style = PB.db and PB.db.iconStyle or PB.ICON_STYLE_DEMON
+    if style == PB.ICON_STYLE_STATIC then
+        local coords = (CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS["WARLOCK"])
+        if coords then
+            local padX = (coords[2] - coords[1]) * 0.06
+            local padY = (coords[4] - coords[3]) * 0.06
+            return CLASS_CREST_TEXTURE, {
+                coords[1] + padX,
+                coords[2] - padX,
+                coords[3] + padY,
+                coords[4] - padY,
+            }
+        end
+        return CLASS_CREST_TEXTURE, ICON_CROP_WARLOCK_CREST
+    end
+
+    local demonKey = (forPreview and not UnitExists("pet")) and "imp" or PB.DetectActiveDemonKey()
+    local info = DEMON_ICONS[demonKey] or DEMON_ICONS.enslaved
+    return GetSpellTextureSafe(info.spellID, info.fallback), ICON_CROP_DEFAULT
+end
+
+function PB.IsPetPassive()
+    if not UnitExists("pet") then
+        return false
+    end
+    local numSlots = NUM_PET_ACTION_SLOTS or 10
+    for i = 1, numSlots do
+        local name, _, isToken, isActive = GetPetActionInfo(i)
+        if isToken and name == "PET_MODE_PASSIVE" then
+            return isActive == true or isActive == 1
+        end
+    end
+    return false
+end
+
+function PB.IsPetLowHealth()
+    local threshold = PB.db and PB.db.lowHealthThreshold or PB.DEFAULTS.lowHealthThreshold
+    if threshold <= 0 or not UnitExists("pet") then
+        return false
+    end
+    local maxHP = UnitHealthMax("pet")
+    if not maxHP or maxHP <= 0 then
+        return false
+    end
+    local hp = UnitHealth("pet") or 0
+    if hp <= 0 then
+        return false
+    end
+    return ((hp / maxHP) * 100) < threshold
+end
+
+local function IsSpellInRangeOfPet(spellID)
+    if C_Spell and C_Spell.IsSpellInRange then
+        local ok, inRange = pcall(C_Spell.IsSpellInRange, spellID, "pet")
+        if ok and inRange ~= nil then
+            return inRange == true
+        end
+    end
+    if IsSpellInRange then
+        local spellName = GetSpellNameSafe(spellID)
+        if spellName then
+            local ok, inRange = pcall(IsSpellInRange, spellName, "pet")
+            if ok and inRange ~= nil then
+                return inRange == 1 or inRange == true
+            end
+        end
+    end
+    return nil
+end
+
+function PB.IsPetOutOfRange()
+    if not PB.HasActivePet() then
+        return false
+    end
+
+    -- Out of combat: use ~28 yd follow interaction check
+    if not InCombatLockdown() and CheckInteractDistance then
+        local ok, inRange = pcall(CheckInteractDistance, "pet", 4)
+        if ok and inRange ~= nil then
+            return not inRange
+        end
+    end
+
+    -- In combat (or if CheckInteractDistance returned nil): use known friendly Warlock spell range
+    for i = 1, #COMBAT_RANGE_SPELLS do
+        local spellID = COMBAT_RANGE_SPELLS[i]
+        if IsSpellKnownSafe(spellID) then
+            local inRange = IsSpellInRangeOfPet(spellID)
+            if inRange ~= nil then
+                return not inRange
+            end
+        end
+    end
+
+    -- Final fallback for low-level Warlocks without friendly buff spells yet
+    if UnitInRange then
+        local ok, inRange, checkedRange = pcall(UnitInRange, "pet")
+        if ok and checkedRange then
+            return not inRange
+        end
+    end
+
+    return false
+end
+
+function PB.EvaluatePetState()
+    local normalOpacity = ((PB.db and PB.db.opacity) or PB.DEFAULTS.opacity) / 100
+
+    if PB.IsPetPassive() then
+        return PB.STATES.PASSIVE, PB.RING_COLORS.PASSIVE, 1.0, true
+    end
+
+    if PB.IsPetLowHealth() then
+        return PB.STATES.LOW_HEALTH, PB.RING_COLORS.LOW_HEALTH, 1.0, true
+    end
+
+    if PB.IsPetOutOfRange() then
+        return PB.STATES.OUT_OF_RANGE, PB.RING_COLORS.OUT_OF_RANGE, PB.OUT_OF_RANGE_ALPHA, false
+    end
+
+    return PB.STATES.NORMAL, PB.RING_COLORS.NORMAL, normalOpacity, false
+end
+
+local function GetOptionalCVarBool(cvarName)
+    if C_CVar and C_CVar.GetCVar then
+        local val = C_CVar.GetCVar(cvarName)
+        if val ~= nil then
+            return val == "1"
+        end
+        return nil
+    end
+    if GetCVar then
+        local val = GetCVar(cvarName)
+        if val ~= nil then
+            return val == "1"
+        end
+    end
+    return nil
+end
+
+function PB.GetFriendlyNameplateStatus()
+    local friendsOn = GetOptionalCVarBool("nameplateShowFriends")
+    if friendsOn == false then
+        return "DISABLED", "|cffffa834Friendly Nameplates: Disabled|r — Enable Friendly Nameplates (Shift+V) in WoW Options to display the beacon."
+    end
+
+    local petsOn = GetOptionalCVarBool("nameplateShowFriendlyPets")
+    local minionsOn = GetOptionalCVarBool("nameplateShowFriendlyMinions")
+    if petsOn == false or (petsOn == nil and minionsOn == false) then
+        return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Enable Friendly Minion/Pet Nameplates in WoW Options to display the beacon."
+    end
+
+    if PB.petPlateForbidden then
+        return "FORBIDDEN", "|cffffa834Instance Restriction:|r Friendly nameplates are restricted by the client in this instance."
+    end
+
+    return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Beacon will appear above your summoned demon."
+end

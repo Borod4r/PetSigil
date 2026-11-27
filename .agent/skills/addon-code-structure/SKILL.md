@@ -27,21 +27,21 @@ Add, split, rename, or merge `.lua` files freely as the addon grows or simplifie
     - An existing file grows past **~1,200–1,500 lines**, approaches **120 file-scope `local` declarations**, or contains a function approaching **45 upvalues**.
 - **Merge or remove a file** when a module shrinks into a trivial wrapper that adds cross-file indirection without clarity.
 - **Whenever adding, removing, or renaming a file:**
-    1. Include a 1-line top comment (`-- <AddonName>: <module purpose>`) and unpack the shared addon table (`local addonName, ns = ...` or the addon's established namespace alias).
+    1. Include a 1-line top comment (`-- <AddonName>: <module purpose>`) and unpack the shared addon table (`local addonName, PB = ...` or `local _, PB = ...`).
     2. Update `<AddonName>.toc` in strict dependency load order.
     3. Update any file tree or architecture section in `README.md` (if the repository maintains one).
 
-## 3. Shared Namespace (`ns`) & Load-Order Rules
+## 3. Shared Namespace (`PB`) & Load-Order Rules
 
-1. **Private Addon Table (`local _, ns = ...`):** Share cross-file functions, constants, and mutable state on the private addon table (`ns`, or the project's chosen shorthand). Avoid polluting `_G` except for required WoW globals (SavedVariables declared in `.toc`, `SLASH_<ADDON>*`, `SlashCmdList`, `StaticPopupDialogs`, and named frames registered in `UISpecialFrames`).
-2. **Mutable State Lives on `ns`:** Any state read or mutated across multiple files (such as SavedVariables references, active selections, or runtime flags) must be accessed directly via `ns.<field>` rather than cached in file-scope `local` variables that can go stale.
+1. **Private Addon Table (`local _, PB = ...`):** Share cross-file functions, constants, and mutable state on the private addon table `PB` (PetBeacon's shared namespace abbreviation). Avoid polluting `_G` except for required WoW globals (SavedVariables declared in `.toc`, `SLASH_<ADDON>*`, `SlashCmdList`, `StaticPopupDialogs`, and named frames registered in `UISpecialFrames`).
+2. **Mutable State Lives on `PB`:** Any state read or mutated across multiple files (such as SavedVariables references, active selections, or runtime flags) must be accessed directly via `PB.<field>` rather than cached in file-scope `local` variables that can go stale.
 3. **Cross-File Calls:**
-    - File-scope aliases (`local Foo = ns.Foo`) are safe **only** when `ns.Foo` is defined in a file loaded **earlier** in `<AddonName>.toc`.
-    - When calling functions defined in a file loaded **later** in `<AddonName>.toc` (such as triggering a UI refresh from a core or domain module), call `ns.<Func>()` dynamically inside the function body.
+    - File-scope aliases (`local Foo = PB.Foo`) are safe **only** when `PB.Foo` is defined in a file loaded **earlier** in `<AddonName>.toc`.
+    - When calling functions defined in a file loaded **later** in `<AddonName>.toc` (such as triggering a UI refresh from a core or domain module), call `PB.<Func>()` dynamically inside the function body.
 
 ## 4. WoW Lua 5.1 Compiler Guardrails
 
 WoW's Lua 5.1 VM enforces hard compile-time limits of **200 local variables per file** and **60 upvalues per function**:
 
 - Keep file-scope `local` declarations comfortably below **120 per file** to leave headroom for block-scoped locals.
-- In large functions (such as event dispatchers or UI builders), call `ns.<Func>()` directly rather than creating dozens of file-scope `local <Func> = ns.<Func>` aliases—accessing any number of fields on `ns` consumes only **1 upvalue** (`ns`).
+- In large functions (such as event dispatchers or UI builders), call `PB.<Func>()` directly rather than creating dozens of file-scope `local <Func> = PB.<Func>` aliases—accessing any number of fields on `PB` consumes only **1 upvalue** (`PB`).

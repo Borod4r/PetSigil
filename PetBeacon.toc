@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: PetBeacon
+## Notes: Standalone circular world-space tracking beacon above your active Warlock demon.
+## Author: PetBeacon
+## Version: 1.0.0
+## SavedVariables: PetBeaconDB
+
+Core.lua
+Beacon.lua
+Options.lua
+Events.lua

@@ -1,0 +1,137 @@
+-- PetBeacon: Warlock class gate, event dispatch, range ticker, and /pb slash commands
+local _, PB = ...
+
+local TICK_INTERVAL = 0.15
+
+local eventFrame = CreateFrame("Frame")
+local pollTicker = nil
+
+local function StopTicker()
+    if pollTicker then
+        pollTicker:Cancel()
+        pollTicker = nil
+    end
+end
+
+local function SyncTickerState()
+    if PB.isWarlock and PB.db and PB.db.enabled and PB.HasActivePet() then
+        if not pollTicker then
+            pollTicker = C_Timer.NewTicker(TICK_INTERVAL, function()
+                PB.RefreshBeacon(false)
+                if PB.previewEnabled then
+                    PB.RefreshPreview()
+                end
+            end)
+        end
+    else
+        StopTicker()
+    end
+end
+
+PB.SyncTickerState = SyncTickerState
+
+local function SchedulePetRefresh(forceLayout)
+    PB.RefreshBeacon(forceLayout)
+    SyncTickerState()
+    if PB.previewEnabled then
+        PB.RefreshPreview()
+    end
+end
+
+local function RegisterSlashCommands()
+    SLASH_PETBEACON1 = "/pb"
+    SLASH_PETBEACON2 = "/petbeacon"
+    SlashCmdList["PETBEACON"] = function()
+        PB.OpenOptions()
+    end
+end
+
+local function RegisterWarlockEvents()
+    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    eventFrame:RegisterEvent("UNIT_PET")
+    eventFrame:RegisterEvent("UNIT_HEALTH")
+    eventFrame:RegisterEvent("UNIT_MAXHEALTH")
+    eventFrame:RegisterEvent("UNIT_FLAGS")
+    eventFrame:RegisterEvent("PET_BAR_UPDATE")
+    eventFrame:RegisterEvent("PET_UI_UPDATE")
+    eventFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+    eventFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+    eventFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    eventFrame:RegisterEvent("CVAR_UPDATE")
+end
+
+eventFrame:RegisterEvent("PLAYER_LOGIN")
+eventFrame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "PLAYER_LOGIN" then
+        PB.isWarlock = PB.IsPlayerWarlock()
+        RegisterSlashCommands()
+
+        -- Stay completely dormant on non-Warlock characters
+        if not PB.isWarlock then
+            eventFrame:UnregisterAllEvents()
+            return
+        end
+
+        PB.InitDB()
+        PB.InitOptions()
+        RegisterWarlockEvents()
+        SchedulePetRefresh(true)
+        C_Timer.After(0.10, function()
+            SchedulePetRefresh(true)
+        end)
+        return
+    end
+
+    if not PB.isWarlock then
+        return
+    end
+
+    if event == "UNIT_PET" then
+        if arg1 == "player" then
+            PB.petPlateUnit = nil
+            SchedulePetRefresh(true)
+            C_Timer.After(0.05, function()
+                SchedulePetRefresh(true)
+            end)
+        end
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS" then
+        if arg1 == "pet" then
+            SchedulePetRefresh(false)
+        end
+    elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE" then
+        SchedulePetRefresh(false)
+    elseif event == "NAME_PLATE_UNIT_ADDED" then
+        if arg1 and UnitIsUnit(arg1, "pet") then
+            PB.petPlateUnit = arg1
+            SchedulePetRefresh(true)
+            if PB.RefreshStatusNote then
+                PB.RefreshStatusNote()
+            end
+        end
+    elseif event == "NAME_PLATE_UNIT_REMOVED" then
+        if arg1 and (arg1 == PB.petPlateUnit or UnitIsUnit(arg1, "pet")) then
+            PB.petPlateUnit = nil
+            SchedulePetRefresh(false)
+        end
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+        PB.petPlateUnit = nil
+        SchedulePetRefresh(true)
+        C_Timer.After(0.10, function()
+            SchedulePetRefresh(true)
+            if PB.RefreshStatusNote then
+                PB.RefreshStatusNote()
+            end
+        end)
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+        SchedulePetRefresh(false)
+    elseif event == "CVAR_UPDATE" then
+        if type(arg1) == "string" and string.find(string.lower(arg1), "nameplate", 1, true) then
+            SchedulePetRefresh(true)
+            if PB.RefreshStatusNote then
+                PB.RefreshStatusNote()
+            end
+        end
+    end
+end)
