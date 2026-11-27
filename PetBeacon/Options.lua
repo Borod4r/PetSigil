@@ -307,17 +307,18 @@ function PB.RefreshPreview()
     local texturePath, texCoords = PB.GetBeaconIconInfo(true)
     previewBeacon:ApplyIcon(texturePath, texCoords)
 
-    local stateKey, color, alpha, shouldPulse
+    local stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha
     if PB.HasActivePet() then
-        stateKey, color, alpha, shouldPulse = PB.EvaluatePetState()
+        stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
     else
         stateKey = PB.STATES.NORMAL
         color = PB.RING_COLORS.NORMAL
         alpha = db.opacity / 100
         shouldPulse = false
+        useSecretLowHealth = false
     end
 
-    previewBeacon:ApplyVisualState(color, alpha, shouldPulse)
+    previewBeacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
     previewBeacon:ClearAllPoints()
     previewBeacon:SetPoint("BOTTOM", previewMockPlate, "TOP", db.offsetX, db.offsetY)
     previewBeacon:Show()

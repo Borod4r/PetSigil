@@ -89,7 +89,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     end
 
     if event == "UNIT_PET" then
-        if arg1 == "player" then
+        if PB.IsSafeValue(arg1) and arg1 == "player" then
             PB.petPlateUnit = nil
             SchedulePetRefresh(true)
             C_Timer.After(0.05, function()
@@ -97,23 +97,39 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             end)
         end
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS" then
-        if arg1 == "pet" then
+        if PB.IsSafeValue(arg1) and arg1 == "pet" then
             SchedulePetRefresh(false)
         end
     elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE" then
         SchedulePetRefresh(false)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
-        if arg1 and UnitIsUnit(arg1, "pet") then
-            PB.petPlateUnit = arg1
-            SchedulePetRefresh(true)
-            if PB.RefreshStatusNote then
-                PB.RefreshStatusNote()
+        if PB.IsSafeValue(arg1) and arg1 then
+            local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
+            if ok and ((PB.IsSafeValue(isPet) and isPet) or not PB.IsSafeValue(isPet)) then
+                if PB.IsSafeValue(isPet) and isPet then
+                    PB.petPlateUnit = arg1
+                end
+                SchedulePetRefresh(true)
+                if PB.RefreshStatusNote then
+                    PB.RefreshStatusNote()
+                end
             end
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
-        if arg1 and (arg1 == PB.petPlateUnit or UnitIsUnit(arg1, "pet")) then
-            PB.petPlateUnit = nil
-            SchedulePetRefresh(false)
+        if PB.IsSafeValue(arg1) and arg1 then
+            local isTracked = (arg1 == PB.petPlateUnit)
+            if not isTracked then
+                local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
+                if ok and ((PB.IsSafeValue(isPet) and isPet) or not PB.IsSafeValue(isPet)) then
+                    isTracked = true
+                end
+            end
+            if isTracked then
+                if arg1 == PB.petPlateUnit then
+                    PB.petPlateUnit = nil
+                end
+                SchedulePetRefresh(false)
+            end
         end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
         PB.petPlateUnit = nil

@@ -104,6 +104,60 @@ local petAbilityNameToDemon = {}
 local petAbilityIDToDemon = {}
 local signatureSpellsBuilt = false
 
+local cachedLowHealthThreshold = nil
+local cachedLowHealthBaseAlpha = nil
+local cachedOverlayCurve = nil
+local cachedBeaconAlphaCurve = nil
+
+local function IsSafeValue(val)
+    if issecretvalue and issecretvalue(val) then
+        return false
+    end
+    if canaccessvalue and not canaccessvalue(val) then
+        return false
+    end
+    return true
+end
+
+PB.IsSafeValue = IsSafeValue
+
+local function EnsureSecretLowHealthCurves(threshold, baseAlpha)
+    if not (UnitHealthPercent and C_CurveUtil and C_CurveUtil.CreateCurve
+        and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step) then
+        return nil, nil
+    end
+
+    if cachedOverlayCurve and cachedBeaconAlphaCurve
+        and cachedLowHealthThreshold == threshold
+        and cachedLowHealthBaseAlpha == baseAlpha then
+        return cachedOverlayCurve, cachedBeaconAlphaCurve
+    end
+
+    local frac = threshold / 100
+    local ok, overlayCurve, alphaCurve = pcall(function()
+        local oc = C_CurveUtil.CreateCurve()
+        oc:SetType(Enum.LuaCurveType.Step)
+        oc:AddPoint(0.0, 1.0)
+        oc:AddPoint(frac, 0.0)
+
+        local ac = C_CurveUtil.CreateCurve()
+        ac:SetType(Enum.LuaCurveType.Step)
+        ac:AddPoint(0.0, 1.0)
+        ac:AddPoint(frac, baseAlpha)
+        return oc, ac
+    end)
+
+    if not ok or not overlayCurve or not alphaCurve then
+        return nil, nil
+    end
+
+    cachedLowHealthThreshold = threshold
+    cachedLowHealthBaseAlpha = baseAlpha
+    cachedOverlayCurve = overlayCurve
+    cachedBeaconAlphaCurve = alphaCurve
+    return overlayCurve, alphaCurve
+end
+
 local function GetSpellTextureSafe(spellID, fallbackPath)
     local tex
     if C_Spell and C_Spell.GetSpellTexture then
@@ -243,26 +297,29 @@ function PB.SetSetting(key, value)
 end
 
 function PB.HasActivePet()
-    if not UnitExists("pet") then
+    local exists = UnitExists("pet")
+    if not IsSafeValue(exists) or not exists then
         return false
     end
-    if UnitIsDeadOrGhost("pet") then
+    local dead = UnitIsDeadOrGhost("pet")
+    if IsSafeValue(dead) and dead then
         return false
     end
     local hp = UnitHealth("pet")
-    if hp and hp <= 0 then
+    if IsSafeValue(hp) and type(hp) == "number" and hp <= 0 then
         return false
     end
     return true
 end
 
 function PB.DetectActiveDemonKey()
-    if not UnitExists("pet") then
+    local exists = UnitExists("pet")
+    if not IsSafeValue(exists) or not exists then
         return "imp"
     end
 
     local family = UnitCreatureFamily("pet")
-    if family and family ~= "" then
+    if IsSafeValue(family) and type(family) == "string" and family ~= "" then
         local mapped = FAMILY_TO_DEMON[string.lower(family)]
         if mapped then
             return mapped
@@ -274,10 +331,10 @@ function PB.DetectActiveDemonKey()
     local numSlots = NUM_PET_ACTION_SLOTS or 10
     for i = 1, numSlots do
         local name, _, isToken, _, _, _, spellID = GetPetActionInfo(i)
-        if spellID and petAbilityIDToDemon[spellID] then
+        if IsSafeValue(spellID) and spellID and petAbilityIDToDemon[spellID] then
             return petAbilityIDToDemon[spellID]
         end
-        if name and not isToken and petAbilityNameToDemon[name] then
+        if IsSafeValue(name) and IsSafeValue(isToken) and name and not isToken and petAbilityNameToDemon[name] then
             return petAbilityNameToDemon[name]
         end
     end
@@ -302,45 +359,86 @@ function PB.GetBeaconIconInfo(forPreview)
         return CLASS_CREST_TEXTURE, ICON_CROP_WARLOCK_CREST
     end
 
-    local demonKey = (forPreview and not UnitExists("pet")) and "imp" or PB.DetectActiveDemonKey()
+    local exists = UnitExists("pet")
+    local hasPet = IsSafeValue(exists) and exists
+    local demonKey = (forPreview and not hasPet) and "imp" or PB.DetectActiveDemonKey()
     local info = DEMON_ICONS[demonKey] or DEMON_ICONS.enslaved
     return GetSpellTextureSafe(info.spellID, info.fallback), ICON_CROP_DEFAULT
 end
 
 function PB.IsPetPassive()
-    if not UnitExists("pet") then
+    local exists = UnitExists("pet")
+    if not IsSafeValue(exists) or not exists then
         return false
     end
     local numSlots = NUM_PET_ACTION_SLOTS or 10
     for i = 1, numSlots do
         local name, _, isToken, isActive = GetPetActionInfo(i)
-        if isToken and name == "PET_MODE_PASSIVE" then
-            return isActive == true or isActive == 1
+        if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_MODE_PASSIVE" then
+            if IsSafeValue(isActive) then
+                return isActive == true or isActive == 1
+            end
+            return false
         end
     end
     return false
 end
 
-function PB.IsPetLowHealth()
+function PB.GetPetLowHealthState()
     local threshold = PB.db and PB.db.lowHealthThreshold or PB.DEFAULTS.lowHealthThreshold
-    if threshold <= 0 or not UnitExists("pet") then
-        return false
+    if threshold <= 0 then
+        return false, false
     end
+    local exists = UnitExists("pet")
+    if not IsSafeValue(exists) or not exists then
+        return false, false
+    end
+
     local maxHP = UnitHealthMax("pet")
-    if not maxHP or maxHP <= 0 then
-        return false
+    local hp = UnitHealth("pet")
+    if not IsSafeValue(maxHP) or not IsSafeValue(hp) then
+        return false, true
     end
-    local hp = UnitHealth("pet") or 0
-    if hp <= 0 then
-        return false
+
+    if type(maxHP) ~= "number" or maxHP <= 0 or type(hp) ~= "number" or hp <= 0 then
+        return false, false
     end
-    return ((hp / maxHP) * 100) < threshold
+    return ((hp / maxHP) * 100) < threshold, false
+end
+
+function PB.IsPetLowHealth()
+    local isLow = PB.GetPetLowHealthState()
+    return isLow
+end
+
+function PB.EvaluateSecretLowHealthAlphas(baseAlpha)
+    local threshold = PB.db and PB.db.lowHealthThreshold or PB.DEFAULTS.lowHealthThreshold
+    if threshold <= 0 then
+        return false, nil, nil
+    end
+
+    local overlayCurve, alphaCurve = EnsureSecretLowHealthCurves(threshold, baseAlpha)
+    if not overlayCurve or not alphaCurve then
+        return false, nil, nil
+    end
+
+    local ok1, overlayAlpha = pcall(UnitHealthPercent, "pet", false, overlayCurve)
+    if not ok1 or (IsSafeValue(overlayAlpha) and overlayAlpha == nil) then
+        return false, nil, nil
+    end
+
+    local ok2, beaconAlpha = pcall(UnitHealthPercent, "pet", false, alphaCurve)
+    if not ok2 or (IsSafeValue(beaconAlpha) and beaconAlpha == nil) then
+        return false, nil, nil
+    end
+
+    return true, overlayAlpha, beaconAlpha
 end
 
 local function IsSpellInRangeOfPet(spellID)
     if C_Spell and C_Spell.IsSpellInRange then
         local ok, inRange = pcall(C_Spell.IsSpellInRange, spellID, "pet")
-        if ok and inRange ~= nil then
+        if ok and IsSafeValue(inRange) and inRange ~= nil then
             return inRange == true
         end
     end
@@ -348,7 +446,7 @@ local function IsSpellInRangeOfPet(spellID)
         local spellName = GetSpellNameSafe(spellID)
         if spellName then
             local ok, inRange = pcall(IsSpellInRange, spellName, "pet")
-            if ok and inRange ~= nil then
+            if ok and IsSafeValue(inRange) and inRange ~= nil then
                 return inRange == 1 or inRange == true
             end
         end
@@ -364,7 +462,7 @@ function PB.IsPetOutOfRange()
     -- Out of combat: use ~28 yd follow interaction check
     if not InCombatLockdown() and CheckInteractDistance then
         local ok, inRange = pcall(CheckInteractDistance, "pet", 4)
-        if ok and inRange ~= nil then
+        if ok and IsSafeValue(inRange) and inRange ~= nil then
             return not inRange
         end
     end
@@ -383,7 +481,7 @@ function PB.IsPetOutOfRange()
     -- Final fallback for low-level Warlocks without friendly buff spells yet
     if UnitInRange then
         local ok, inRange, checkedRange = pcall(UnitInRange, "pet")
-        if ok and checkedRange then
+        if ok and IsSafeValue(checkedRange) and IsSafeValue(inRange) and checkedRange then
             return not inRange
         end
     end
@@ -395,18 +493,31 @@ function PB.EvaluatePetState()
     local normalOpacity = ((PB.db and PB.db.opacity) or PB.DEFAULTS.opacity) / 100
 
     if PB.IsPetPassive() then
-        return PB.STATES.PASSIVE, PB.RING_COLORS.PASSIVE, 1.0, true
+        return PB.STATES.PASSIVE, PB.RING_COLORS.PASSIVE, 1.0, true, false, nil, nil
     end
 
-    if PB.IsPetLowHealth() then
-        return PB.STATES.LOW_HEALTH, PB.RING_COLORS.LOW_HEALTH, 1.0, true
+    local isLowHealth, isHealthSecret = PB.GetPetLowHealthState()
+    if isLowHealth then
+        return PB.STATES.LOW_HEALTH, PB.RING_COLORS.LOW_HEALTH, 1.0, true, false, nil, nil
     end
 
+    local baseState = PB.STATES.NORMAL
+    local baseColor = PB.RING_COLORS.NORMAL
+    local baseAlpha = normalOpacity
     if PB.IsPetOutOfRange() then
-        return PB.STATES.OUT_OF_RANGE, PB.RING_COLORS.OUT_OF_RANGE, PB.OUT_OF_RANGE_ALPHA, false
+        baseState = PB.STATES.OUT_OF_RANGE
+        baseColor = PB.RING_COLORS.OUT_OF_RANGE
+        baseAlpha = PB.OUT_OF_RANGE_ALPHA
     end
 
-    return PB.STATES.NORMAL, PB.RING_COLORS.NORMAL, normalOpacity, false
+    if isHealthSecret then
+        local useCurve, overlayAlpha, beaconAlpha = PB.EvaluateSecretLowHealthAlphas(baseAlpha)
+        if useCurve then
+            return baseState, baseColor, baseAlpha, false, true, overlayAlpha, beaconAlpha
+        end
+    end
+
+    return baseState, baseColor, baseAlpha, false, false, nil, nil
 end
 
 local function GetOptionalCVarBool(cvarName)

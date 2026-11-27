@@ -17,27 +17,11 @@ local function ApplyCircleMask(frame, texture)
     return mask
 end
 
-function PB.CreateBeaconWidget(parent, strata, frameLevel)
-    local f = CreateFrame("Frame", nil, parent)
-    if strata then
-        f:SetFrameStrata(strata)
-    end
-    if frameLevel then
-        f:SetFrameLevel(frameLevel)
-    end
-    f:EnableMouse(false)
+local function CreatePulseAnimationGroup(texture)
+    local group = texture:CreateAnimationGroup()
+    group:SetLooping("REPEAT")
 
-    -- Soft outer pulse halo for urgent alerts (Passive Red / Low Health Amber)
-    local pulse = f:CreateTexture(nil, "BACKGROUND", nil, -1)
-    pulse:SetPoint("CENTER", f, "CENTER", 0, 0)
-    pulse:SetColorTexture(1, 0.2, 0.2, 0)
-    pulse:Hide()
-    ApplyCircleMask(f, pulse)
-
-    local pulseGroup = pulse:CreateAnimationGroup()
-    pulseGroup:SetLooping("REPEAT")
-
-    local scaleUp = pulseGroup:CreateAnimation("Scale")
+    local scaleUp = group:CreateAnimation("Scale")
     scaleUp:SetOrder(1)
     scaleUp:SetDuration(0.75)
     if scaleUp.SetOrigin then
@@ -54,14 +38,14 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     end
     scaleUp:SetSmoothing("OUT")
 
-    local fadeIn = pulseGroup:CreateAnimation("Alpha")
+    local fadeIn = group:CreateAnimation("Alpha")
     fadeIn:SetOrder(1)
     fadeIn:SetDuration(0.25)
     fadeIn:SetFromAlpha(0.15)
     fadeIn:SetToAlpha(0.70)
     fadeIn:SetSmoothing("OUT")
 
-    local fadeOut = pulseGroup:CreateAnimation("Alpha")
+    local fadeOut = group:CreateAnimation("Alpha")
     fadeOut:SetOrder(1)
     fadeOut:SetStartDelay(0.25)
     fadeOut:SetDuration(0.50)
@@ -69,36 +53,91 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     fadeOut:SetToAlpha(0.0)
     fadeOut:SetSmoothing("IN")
 
-    -- Outer dark outline for high contrast over bright spell effects and terrain
-    local outline = f:CreateTexture(nil, "BACKGROUND", nil, 0)
-    outline:SetPoint("CENTER", f, "CENTER", 0, 0)
-    outline:SetColorTexture(0.04, 0.03, 0.06, 0.88)
-    ApplyCircleMask(f, outline)
+    return group
+end
 
-    -- Status color ring
-    local ring = f:CreateTexture(nil, "BORDER", nil, 0)
-    ring:SetPoint("CENTER", f, "CENTER", 0, 0)
+function PB.CreateBeaconWidget(parent, strata, frameLevel)
+    local f = CreateFrame("Frame", nil, parent)
+    if strata then
+        f:SetFrameStrata(strata)
+    end
+    local baseLevel = frameLevel or f:GetFrameLevel()
+    f:SetFrameLevel(baseLevel)
+    f:EnableMouse(false)
+
+    -- Soft outer pulse halo for urgent alerts (Passive Red / non-secret Low Health Amber)
+    local pulse = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+    pulse:SetPoint("CENTER", f, "CENTER", 0, 0)
+    pulse:SetColorTexture(1, 0.2, 0.2, 0)
+    pulse:Hide()
+    ApplyCircleMask(f, pulse)
+    local pulseGroup = CreatePulseAnimationGroup(pulse)
+
+    -- Curve-driven Low Health pulse layer (sits behind bodyLayer so halo never covers icon)
+    local lowHealthColor = PB.RING_COLORS.LOW_HEALTH
+    local lowHealthPulseFrame = CreateFrame("Frame", nil, f)
+    lowHealthPulseFrame:SetAllPoints(f)
+    lowHealthPulseFrame:SetFrameLevel(baseLevel)
+    lowHealthPulseFrame:EnableMouse(false)
+    lowHealthPulseFrame:SetAlpha(0)
+
+    local lowHealthPulse = lowHealthPulseFrame:CreateTexture(nil, "BACKGROUND", nil, -1)
+    lowHealthPulse:SetPoint("CENTER", lowHealthPulseFrame, "CENTER", 0, 0)
+    lowHealthPulse:SetColorTexture(lowHealthColor.r, lowHealthColor.g, lowHealthColor.b, 0.75)
+    lowHealthPulse:Hide()
+    ApplyCircleMask(lowHealthPulseFrame, lowHealthPulse)
+    local lowHealthPulseGroup = CreatePulseAnimationGroup(lowHealthPulse)
+
+    -- Foreground body layer ensures both pulse halos always render behind the ring and icon
+    local bodyLayer = CreateFrame("Frame", nil, f)
+    bodyLayer:SetAllPoints(f)
+    bodyLayer:SetFrameLevel(baseLevel + 1)
+    bodyLayer:EnableMouse(false)
+
+    -- Outer dark outline for high contrast over bright spell effects and terrain
+    local outline = bodyLayer:CreateTexture(nil, "BACKGROUND", nil, 0)
+    outline:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
+    outline:SetColorTexture(0.04, 0.03, 0.06, 0.88)
+    ApplyCircleMask(bodyLayer, outline)
+
+    -- Base status color ring
+    local ring = bodyLayer:CreateTexture(nil, "BORDER", nil, 0)
+    ring:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
     ring:SetColorTexture(0.68, 0.36, 0.98, 1.0)
-    ApplyCircleMask(f, ring)
+    ApplyCircleMask(bodyLayer, ring)
+
+    -- Curve-driven Low Health amber ring overlay (accepts secret alpha from UnitHealthPercent)
+    local lowHealthRing = bodyLayer:CreateTexture(nil, "BORDER", nil, 1)
+    lowHealthRing:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
+    lowHealthRing:SetColorTexture(lowHealthColor.r, lowHealthColor.g, lowHealthColor.b, 1.0)
+    lowHealthRing:SetAlpha(0)
+    lowHealthRing:Hide()
+    ApplyCircleMask(bodyLayer, lowHealthRing)
 
     -- Thin dark inner separator between ring and icon
-    local innerRim = f:CreateTexture(nil, "BORDER", nil, 1)
-    innerRim:SetPoint("CENTER", f, "CENTER", 0, 0)
+    local innerRim = bodyLayer:CreateTexture(nil, "BORDER", nil, 2)
+    innerRim:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
     innerRim:SetColorTexture(0.05, 0.04, 0.08, 0.92)
-    ApplyCircleMask(f, innerRim)
+    ApplyCircleMask(bodyLayer, innerRim)
 
     -- Center demon / static marker icon
-    local icon = f:CreateTexture(nil, "ARTWORK", nil, 0)
-    icon:SetPoint("CENTER", f, "CENTER", 0, 0)
-    ApplyCircleMask(f, icon)
+    local icon = bodyLayer:CreateTexture(nil, "ARTWORK", nil, 0)
+    icon:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
+    ApplyCircleMask(bodyLayer, icon)
 
     f.pulse = pulse
     f.pulseGroup = pulseGroup
+    f.lowHealthPulseFrame = lowHealthPulseFrame
+    f.lowHealthPulse = lowHealthPulse
+    f.lowHealthPulseGroup = lowHealthPulseGroup
+    f.bodyLayer = bodyLayer
     f.outline = outline
     f.ring = ring
+    f.lowHealthRing = lowHealthRing
     f.innerRim = innerRim
     f.icon = icon
     f._isPulsing = false
+    f._isLowHealthPulsing = false
 
     function f:ApplySize(diameter)
         local d = math.max(16, math.min(64, math.floor((diameter or 34) + 0.5)))
@@ -107,8 +146,10 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
 
         self:SetSize(d, d)
         self.pulse:SetSize(d + 2, d + 2)
+        self.lowHealthPulse:SetSize(d + 2, d + 2)
         self.outline:SetSize(d + 2, d + 2)
         self.ring:SetSize(d, d)
+        self.lowHealthRing:SetSize(d, d)
         self.innerRim:SetSize(innerDiameter + 2, innerDiameter + 2)
         self.icon:SetSize(innerDiameter, innerDiameter)
     end
@@ -125,8 +166,50 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         end
     end
 
-    function f:ApplyVisualState(color, alpha, shouldPulse)
+    function f:StopLowHealthOverlay()
+        if self._isLowHealthPulsing then
+            self._isLowHealthPulsing = false
+            self.lowHealthPulseGroup:Stop()
+        end
+        self.lowHealthPulse:Hide()
+        self.lowHealthPulseFrame:SetAlpha(0)
+        self.lowHealthRing:SetAlpha(0)
+        self.lowHealthRing:Hide()
+    end
+
+    function f:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
         self.ring:SetColorTexture(color.r, color.g, color.b, 1.0)
+
+        if useSecretLowHealth then
+            if self._isPulsing then
+                self._isPulsing = false
+                self.pulseGroup:Stop()
+            end
+            self.pulse:Hide()
+
+            local okRing = pcall(self.lowHealthRing.SetAlpha, self.lowHealthRing, secretOverlayAlpha)
+            local okPulse = pcall(self.lowHealthPulseFrame.SetAlpha, self.lowHealthPulseFrame, secretOverlayAlpha)
+            local okSelf = pcall(self.SetAlpha, self, secretBeaconAlpha)
+
+            if okRing and okPulse then
+                self.lowHealthRing:Show()
+                self.lowHealthPulse:Show()
+                if not self._isLowHealthPulsing then
+                    self._isLowHealthPulsing = true
+                    self.lowHealthPulseGroup:Play()
+                end
+                if not okSelf then
+                    self:SetAlpha(alpha)
+                end
+                return
+            end
+
+            -- Fallback if secret alpha sink is unsupported on this client build
+            self:StopLowHealthOverlay()
+        else
+            self:StopLowHealthOverlay()
+        end
+
         self:SetAlpha(alpha)
 
         if shouldPulse then
@@ -151,6 +234,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
             self.pulseGroup:Stop()
         end
         self.pulse:Hide()
+        self:StopLowHealthOverlay()
     end
 
     f:ApplySize(PB.DEFAULTS.size)
@@ -232,8 +316,8 @@ function PB.RefreshBeacon(forceLayout)
     local texturePath, texCoords = PB.GetBeaconIconInfo(false)
     beacon:ApplyIcon(texturePath, texCoords)
 
-    local _, color, alpha, shouldPulse = PB.EvaluatePetState()
-    beacon:ApplyVisualState(color, alpha, shouldPulse)
+    local _, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+    beacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
 
     if forceLayout or anchoredPlate ~= plate or anchoredOffsetX ~= db.offsetX or anchoredOffsetY ~= db.offsetY then
         beacon:ClearAllPoints()
