@@ -265,9 +265,21 @@ function PB.InitDB()
     end
 
     local savedChar = root.charState[charKey]
-    if type(savedChar) == "table" and type(savedChar.lastUnmountedPassive) == "boolean" then
-        PB.lastUnmountedPassive = savedChar.lastUnmountedPassive
+    if type(savedChar) == "table" then
+        if type(savedChar.lastUnmountedStance) == "string" and PB.STANCES[savedChar.lastUnmountedStance] then
+            PB.lastUnmountedStance = savedChar.lastUnmountedStance
+            PB.lastUnmountedPassive = (savedChar.lastUnmountedStance == PB.STANCES.PASSIVE)
+        elseif type(savedChar.lastUnmountedPassive) == "boolean" then
+            local migratedStance = savedChar.lastUnmountedPassive and PB.STANCES.PASSIVE or PB.STANCES.ASSIST
+            PB.lastUnmountedStance = migratedStance
+            PB.lastUnmountedPassive = savedChar.lastUnmountedPassive
+            savedChar.lastUnmountedStance = migratedStance
+        else
+            PB.lastUnmountedStance = nil
+            PB.lastUnmountedPassive = nil
+        end
     else
+        PB.lastUnmountedStance = nil
         PB.lastUnmountedPassive = nil
     end
 
@@ -276,10 +288,12 @@ function PB.InitDB()
     return PB.db
 end
 
-function PB.SetLastUnmountedPassive(isPassive)
-    local val = (isPassive == true)
-    local changed = (PB.lastUnmountedPassive ~= val)
-    PB.lastUnmountedPassive = val
+function PB.SetLastUnmountedStance(stance)
+    local val = (type(stance) == "string" and PB.STANCES[stance]) or PB.STANCES.ASSIST
+    local isPassive = (val == PB.STANCES.PASSIVE)
+    local changed = (PB.lastUnmountedStance ~= val)
+    PB.lastUnmountedStance = val
+    PB.lastUnmountedPassive = isPassive
 
     if not changed or type(PetBeaconDB) ~= "table" then
         return
@@ -291,7 +305,12 @@ function PB.SetLastUnmountedPassive(isPassive)
     if type(PetBeaconDB.charState[charKey]) ~= "table" then
         PetBeaconDB.charState[charKey] = {}
     end
-    PetBeaconDB.charState[charKey].lastUnmountedPassive = val
+    PetBeaconDB.charState[charKey].lastUnmountedStance = val
+    PetBeaconDB.charState[charKey].lastUnmountedPassive = isPassive
+end
+
+function PB.SetLastUnmountedPassive(isPassive)
+    PB.SetLastUnmountedStance((isPassive == true) and PB.STANCES.PASSIVE or PB.STANCES.ASSIST)
 end
 
 function PB.GetActiveProfileName()

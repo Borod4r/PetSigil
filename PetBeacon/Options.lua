@@ -20,6 +20,7 @@ local previewModeIndex = 1
 local PREVIEW_MODES = {
     { key = "LIVE", label = "Live" },
     { key = "NORMAL", label = "Normal / Assist" },
+    { key = "DEFENSIVE", label = "Defensive" },
     { key = "ATTACKING", label = "Attacking" },
     { key = "OUT_OF_RANGE", label = "Out of Range (55%)" },
     { key = "MOUNTED", label = "Mounted (45%)" },
@@ -69,10 +70,17 @@ local function BuildRingSwatchDefs()
         },
         {
             group = "ring",
+            key = PB.STATES.DEFENSIVE,
+            previewKey = "DEFENSIVE",
+            label = "4. Defensive",
+            tooltip = "Static ring while your " .. noun .. " is set to Defensive stance and not attacking or at low health.",
+        },
+        {
+            group = "ring",
             key = PB.STATES.NORMAL,
             previewKey = "NORMAL",
-            label = "4. Normal / Assist",
-            tooltip = "Default active ring when your " .. noun .. " is healthy and not attacking or Passive. Uses your class color by default until customized.",
+            label = "5. Normal / Assist",
+            tooltip = "Default active ring when your " .. noun .. " is healthy and not attacking, Passive, or Defensive. Uses your class color by default until customized.",
         },
     }
 end
@@ -605,7 +613,7 @@ end
 
 local function CreatePreviewStage(parent)
     local stage = CreateFrame("Frame", nil, parent)
-    stage:SetSize(235, 194)
+    stage:SetSize(235, 176)
     stage:SetClipsChildren(true)
 
     local bg = stage:CreateTexture(nil, "BACKGROUND")
@@ -620,7 +628,7 @@ local function CreatePreviewStage(parent)
     -- Mock friendly nameplate anchor positioned near lower center of stage
     local mockPlate = CreateFrame("Frame", nil, stage)
     mockPlate:SetSize(112, 16)
-    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -40)
+    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -36)
     mockPlate:Hide()
 
     local mockName = mockPlate:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -848,6 +856,8 @@ local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange, 
         name = "Attacking"
     elseif stateKey == PB.STATES.PASSIVE then
         name = shouldPulse and "Passive (Combat Pulse)" or "Passive (Out of Combat)"
+    elseif stateKey == PB.STATES.DEFENSIVE then
+        name = "Defensive"
     else
         name = "Normal / Assist"
     end
@@ -929,6 +939,10 @@ function PB.RefreshPreview()
         elseif badgeType == PB.BADGES.IDLE then
             labelText = labelText .. " + " .. PB.FormatColorHex(PB.GetBadgeColor(PB.BADGES.IDLE)) .. "Idle|r"
         end
+    elseif mode.key == "DEFENSIVE" then
+        stateKey = PB.STATES.DEFENSIVE
+        color = PB.GetRingColor(PB.STATES.DEFENSIVE)
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "ATTACKING" then
         stateKey = PB.STATES.ATTACKING
         color = PB.GetRingColor(PB.STATES.ATTACKING)
