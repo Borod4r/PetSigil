@@ -728,6 +728,8 @@ local function EnsureWorldBeacon()
         beaconContainer:SetFrameStrata("BACKGROUND")
         beaconContainer:SetFrameLevel(10)
         beaconContainer:SetSize(PB.DEFAULTS.size, PB.DEFAULTS.size)
+        beaconContainer:SetClampedToScreen(true)
+        beaconContainer:SetClampRectInsets(-4, 4, 4, -4)
         beaconContainer:EnableMouse(false)
         beaconContainer:SetAlpha(1.0)
         beaconContainer:Hide()
@@ -784,6 +786,19 @@ local function ApplyStaticAnchor(forceLayout)
             anchoredFallbackY = db.fallbackY
         end
     end
+end
+
+local function IsLivePlateVisible(plate)
+    if not plate or not IsFrameAccessible(plate) then
+        return false
+    end
+    if not plate:IsShown() then
+        return false
+    end
+    if plate.IsVisible and not plate:IsVisible() then
+        return false
+    end
+    return true
 end
 
 local function ApplyWorldAnchor(plate, forceLayout)
@@ -1107,7 +1122,7 @@ OnTransitionUpdate = function(_, elapsed)
             if target == "STATIC" then
                 local livePlate = PB.FindPetNamePlate()
                 PB.petPlate = livePlate
-                if livePlate and livePlate:IsShown() then
+                if IsLivePlateVisible(livePlate) then
                     if PB.db.hidePetNameplate then
                         PB.SuppressPetNamePlate(livePlate)
                     else
@@ -1136,7 +1151,7 @@ OnTransitionUpdate = function(_, elapsed)
             elseif target == "WORLD" then
                 local livePlate = PB.FindPetNamePlate()
                 PB.petPlate = livePlate
-                if livePlate and livePlate:IsShown() then
+                if IsLivePlateVisible(livePlate) then
                     if PB.db.hidePetNameplate then
                         PB.SuppressPetNamePlate(livePlate)
                     else
@@ -1284,7 +1299,7 @@ function PB.RefreshBeacon(forceLayout)
     local db = PB.db
     local plate = PB.FindPetNamePlate()
     PB.petPlate = plate
-    local hasLivePlate = (plate ~= nil and plate:IsShown())
+    local hasLivePlate = IsLivePlateVisible(plate)
 
     if hasLivePlate then
         if db.hidePetNameplate then
