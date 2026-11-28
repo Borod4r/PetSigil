@@ -63,7 +63,7 @@ local function BuildRingSwatchDefs()
         {
             group = "ring",
             key = PB.STATES.PASSIVE,
-            previewKey = "PASSIVE",
+            previewKey = "PASSIVE_COMBAT",
             label = "3. Passive (Combat Pulse)",
             tooltip = passiveTip,
         },
@@ -896,7 +896,10 @@ function PB.RefreshPreview()
     end
     previewStateText:Show()
 
-    previewBeacon:ApplySize(db.size)
+    if previewBeacon._appliedSize ~= db.size then
+        previewBeacon:ApplySize(db.size)
+        previewBeacon._appliedSize = db.size
+    end
 
     local texturePath, texCoords = PB.GetBeaconIconInfo(true)
     previewBeacon:ApplyIcon(texturePath, texCoords)
@@ -974,9 +977,15 @@ function PB.RefreshPreview()
 
     previewBeacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
     previewBeacon:ApplyBadge(badgeType)
-    previewBeacon:ClearAllPoints()
-    previewBeacon:SetPoint("BOTTOM", previewMockPlate, "TOP", db.offsetX, db.offsetY)
-    previewBeacon:Show()
+    if previewBeacon._appliedOffsetX ~= db.offsetX or previewBeacon._appliedOffsetY ~= db.offsetY then
+        previewBeacon:ClearAllPoints()
+        previewBeacon:SetPoint("BOTTOM", previewMockPlate, "TOP", db.offsetX, db.offsetY)
+        previewBeacon._appliedOffsetX = db.offsetX
+        previewBeacon._appliedOffsetY = db.offsetY
+    end
+    if not previewBeacon:IsShown() then
+        previewBeacon:Show()
+    end
 
     previewStateText:SetText(labelText)
 end
