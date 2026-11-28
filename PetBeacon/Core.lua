@@ -70,7 +70,9 @@ local BADGE_INK_DARK = { r = 0.04, g = 0.03, b = 0.06 }
 local BADGE_INK_LIGHT = { r = 1.00, g = 1.00, b = 1.00 }
 
 PB.OUT_OF_RANGE_ALPHA = 0.55
+PB.MOUNTED_ALPHA = 0.45
 PB.IDLE_GRACE_SECONDS = 2.0
+PB.DISMOUNT_SETTLE_SECONDS = 0.25
 
 PB.SUPPORTED_CLASSES = {
     WARLOCK = true,
@@ -87,6 +89,9 @@ PB.petPlate = nil
 PB.petPlateUnit = nil
 PB.petPlateForbidden = false
 PB.petIdleSince = nil
+PB.wasMounted = false
+PB.lastUnmountedPassive = nil
+PB.dismountSettleUntil = nil
 PB.previewEnabled = false
 PB.settingsCategory = nil
 PB.ellesmereUIInstalled = false
@@ -482,22 +487,99 @@ function PB.GetBeaconIconInfo(forPreview)
     return GetSpellTextureSafe(info.spellID, info.fallback), ICON_CROP_DEFAULT
 end
 
-function PB.IsPetPassive()
+local function GetLivePetPassiveState()
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
-        return false
+        return false, false
     end
     local numSlots = NUM_PET_ACTION_SLOTS or 10
     for i = 1, numSlots do
         local name, _, isToken, isActive = GetPetActionInfo(i)
         if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_MODE_PASSIVE" then
             if IsSafeValue(isActive) then
-                return isActive == true or isActive == 1
+                return (isActive == true or isActive == 1), true
             end
-            return false
+            return false, false
+        end
+    end
+    return false, false
+end
+
+function PB.IsPetPassive()
+    local isPassive = GetLivePetPassiveState()
+    return isPassive
+end
+
+function PB.IsPlayerMounted()
+    if IsMounted then
+        local ok, mounted = pcall(IsMounted)
+        if ok and IsSafeValue(mounted) and mounted then
+            return true
+        end
+    end
+    if UnitOnTaxi then
+        local ok, onTaxi = pcall(UnitOnTaxi, "player")
+        if ok and IsSafeValue(onTaxi) and onTaxi then
+            return true
         end
     end
     return false
+end
+
+function PB.SyncMountedPetState()
+    local isMounted = PB.IsPlayerMounted()
+    local now = GetTime and GetTime() or 0
+
+    if isMounted then
+        PB.wasMounted = true
+        PB.dismountSettleUntil = nil
+        return true, (PB.lastUnmountedPassive == true)
+    end
+
+    if PB.wasMounted then
+        PB.wasMounted = false
+        if PB.lastUnmountedPassive ~= nil then
+            PB.dismountSettleUntil = now + PB.DISMOUNT_SETTLE_SECONDS
+        else
+            PB.dismountSettleUntil = nil
+        end
+    end
+
+    if not PB.HasActivePet() then
+        return false, (PB.lastUnmountedPassive == true)
+    end
+
+    local livePassive, foundToken = GetLivePetPassiveState()
+
+    -- Hold remembered pre-mount stance briefly after dismounting until the pet bar restores
+    if PB.dismountSettleUntil then
+        if foundToken and livePassive == PB.lastUnmountedPassive then
+            PB.dismountSettleUntil = nil
+        elseif now < PB.dismountSettleUntil then
+            return false, (PB.lastUnmountedPassive == true)
+        else
+            PB.dismountSettleUntil = nil
+        end
+    end
+
+    if foundToken then
+        if PB.SetLastUnmountedPassive then
+            PB.SetLastUnmountedPassive(livePassive)
+        else
+            PB.lastUnmountedPassive = livePassive
+        end
+        return false, livePassive
+    end
+
+    if PB.lastUnmountedPassive ~= nil then
+        return false, PB.lastUnmountedPassive
+    end
+    return false, livePassive
+end
+
+function PB.GetEffectivePetPassive()
+    local _, isPassive = PB.SyncMountedPetState()
+    return isPassive
 end
 
 function PB.GetPetLowHealthState()
@@ -710,24 +792,30 @@ end
 
 function PB.EvaluatePetState()
     local normalOpacity = ((PB.db and PB.db.opacity) or PB.DEFAULTS.opacity) / 100
+    local isMounted, isPassive = PB.SyncMountedPetState()
     local isOutOfRange = PB.IsPetOutOfRange()
 
-    -- 1. Low Health (Highest priority: pulsing + forced 100% opacity, never dimmed by OoR)
+    -- 1. Low Health (Highest priority: pulsing + forced 100% opacity, never dimmed by OoR or Mounted)
     local isLowHealth, isHealthSecret = PB.GetPetLowHealthState()
     if isLowHealth then
-        return PB.STATES.LOW_HEALTH, PB.GetRingColor(PB.STATES.LOW_HEALTH), 1.0, true, isOutOfRange, false, nil, nil
+        return PB.STATES.LOW_HEALTH, PB.GetRingColor(PB.STATES.LOW_HEALTH), 1.0, true, isOutOfRange, false, nil, nil, isMounted, isPassive
     end
 
     -- Evaluate base state: 2. Attacking > 3. Passive > 4. Normal / Assist
     local baseState = PB.STATES.NORMAL
     local basePulse = false
-    local baseAlpha = isOutOfRange and PB.OUT_OF_RANGE_ALPHA or normalOpacity
+    local baseAlpha = normalOpacity
+    if isMounted then
+        baseAlpha = math.min(normalOpacity, PB.MOUNTED_ALPHA)
+    elseif isOutOfRange then
+        baseAlpha = math.min(normalOpacity, PB.OUT_OF_RANGE_ALPHA)
+    end
 
     if PB.IsPetAttacking() then
         baseState = PB.STATES.ATTACKING
-    elseif PB.IsPetPassive() then
+    elseif isPassive then
         baseState = PB.STATES.PASSIVE
-        if PB.IsPetOrPlayerInCombat() and not PB.IsPetPhaseShifted() then
+        if not isMounted and PB.IsPetOrPlayerInCombat() and not PB.IsPetPhaseShifted() then
             basePulse = true
             baseAlpha = 1.0
         end
@@ -738,11 +826,11 @@ function PB.EvaluatePetState()
     if isHealthSecret then
         local useCurve, overlayAlpha, beaconAlpha = PB.EvaluateSecretLowHealthAlphas(baseAlpha)
         if useCurve then
-            return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, true, overlayAlpha, beaconAlpha
+            return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, true, overlayAlpha, beaconAlpha, isMounted, isPassive
         end
     end
 
-    return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, false, nil, nil
+    return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, false, nil, nil, isMounted, isPassive
 end
 
 function PB.IsPetPhaseShifted()
@@ -888,7 +976,7 @@ local function IsPetEngagedInCombat()
 end
 
 function PB.IsPetIdleInCombat(isPassive, isCC)
-    if isPassive or isCC or not PB.HasActivePet() then
+    if isPassive or isCC or PB.IsPlayerMounted() or not PB.HasActivePet() then
         PB.petIdleSince = nil
         return false
     end

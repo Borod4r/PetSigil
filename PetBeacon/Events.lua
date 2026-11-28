@@ -17,6 +17,7 @@ local function SyncTickerState()
     if PB.isSupportedClass and PB.db and PB.db.enabled and PB.HasActivePet() then
         if not pollTicker then
             pollTicker = C_Timer.NewTicker(TICK_INTERVAL, function()
+                PB.SyncMountedPetState()
                 PB.RefreshBeacon(false)
                 if PB.previewEnabled then
                     PB.RefreshPreview()
@@ -31,6 +32,7 @@ end
 PB.SyncTickerState = SyncTickerState
 
 local function SchedulePetRefresh(forceLayout)
+    PB.SyncMountedPetState()
     PB.RefreshBeacon(forceLayout)
     SyncTickerState()
     if PB.previewEnabled then
@@ -170,6 +172,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                 PB.RefreshStatusNote()
             end
         end)
+        if event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+            C_Timer.After((PB.DISMOUNT_SETTLE_SECONDS or 0.25) + 0.05, function()
+                SchedulePetRefresh(false)
+            end)
+        end
     elseif event == "PLAYER_REGEN_DISABLED" then
         SchedulePetRefresh(false)
     elseif event == "PLAYER_REGEN_ENABLED" then

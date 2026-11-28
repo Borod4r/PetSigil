@@ -621,10 +621,10 @@ function PB.RefreshBeacon(forceLayout)
     local texturePath, texCoords = PB.GetBeaconIconInfo(false)
     beacon:ApplyIcon(texturePath, texCoords)
 
-    local _, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+    local _, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, _, isPassive = PB.EvaluatePetState()
     beacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
 
-    local badgeType = PB.EvaluatePetBadge(PB.IsPetPassive())
+    local badgeType = PB.EvaluatePetBadge(isPassive)
     beacon:ApplyBadge(badgeType)
 
     if forceLayout or anchoredPlate ~= plate or anchoredOffsetX ~= db.offsetX or anchoredOffsetY ~= db.offsetY then

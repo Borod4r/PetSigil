@@ -253,6 +253,9 @@ function PB.InitDB()
     if type(root.charProfiles) ~= "table" then
         root.charProfiles = {}
     end
+    if type(root.charState) ~= "table" then
+        root.charState = {}
+    end
     root.schemaVersion = PB.SCHEMA_VERSION
 
     local assignedName = root.charProfiles[charKey]
@@ -261,9 +264,34 @@ function PB.InitDB()
         root.charProfiles[charKey] = assignedName
     end
 
+    local savedChar = root.charState[charKey]
+    if type(savedChar) == "table" and type(savedChar.lastUnmountedPassive) == "boolean" then
+        PB.lastUnmountedPassive = savedChar.lastUnmountedPassive
+    else
+        PB.lastUnmountedPassive = nil
+    end
+
     PB.activeProfileName = assignedName
     PB.db = root.profiles[assignedName]
     return PB.db
+end
+
+function PB.SetLastUnmountedPassive(isPassive)
+    local val = (isPassive == true)
+    local changed = (PB.lastUnmountedPassive ~= val)
+    PB.lastUnmountedPassive = val
+
+    if not changed or type(PetBeaconDB) ~= "table" then
+        return
+    end
+    if type(PetBeaconDB.charState) ~= "table" then
+        PetBeaconDB.charState = {}
+    end
+    local charKey = PB.characterKey or GetCharacterKey()
+    if type(PetBeaconDB.charState[charKey]) ~= "table" then
+        PetBeaconDB.charState[charKey] = {}
+    end
+    PetBeaconDB.charState[charKey].lastUnmountedPassive = val
 end
 
 function PB.GetActiveProfileName()

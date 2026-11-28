@@ -22,6 +22,7 @@ local PREVIEW_MODES = {
     { key = "NORMAL", label = "Normal / Assist" },
     { key = "ATTACKING", label = "Attacking" },
     { key = "OUT_OF_RANGE", label = "Out of Range (55%)" },
+    { key = "MOUNTED", label = "Mounted (45%)" },
     { key = "LOW_HEALTH", label = "Low Health (Pulse)" },
     { key = "PASSIVE", label = "Passive (Out of Combat)" },
     { key = "PASSIVE_COMBAT", label = "Passive (Combat Pulse)" },
@@ -839,7 +840,7 @@ function PB.RefreshColorSwatches()
     end
 end
 
-local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange)
+local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange, isMounted)
     local name
     if stateKey == PB.STATES.LOW_HEALTH then
         name = "Low Health (Pulse)"
@@ -851,7 +852,9 @@ local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange)
         name = "Normal / Assist"
     end
 
-    if isOutOfRange and not shouldPulse then
+    if isMounted and not shouldPulse then
+        name = name .. " (45% Mounted)"
+    elseif isOutOfRange and not shouldPulse then
         name = name .. " (55% OoR)"
     end
     return PB.FormatColorHex(color) .. name .. "|r"
@@ -904,6 +907,8 @@ function PB.RefreshPreview()
     local alpha = db.opacity / 100
     local shouldPulse = false
     local isOutOfRange = false
+    local isMounted = false
+    local isPassive = false
     local useSecretLowHealth = false
     local secretOverlayAlpha = nil
     local secretBeaconAlpha = nil
@@ -912,10 +917,10 @@ function PB.RefreshPreview()
 
     if mode.key == "LIVE" then
         if PB.HasActivePet() then
-            stateKey, color, alpha, shouldPulse, isOutOfRange, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
-            badgeType = PB.EvaluatePetBadge(PB.IsPetPassive())
+            stateKey, color, alpha, shouldPulse, isOutOfRange, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, isMounted, isPassive = PB.EvaluatePetState()
+            badgeType = PB.EvaluatePetBadge(isPassive)
         end
-        labelText = FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange)
+        labelText = FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange, isMounted)
         if badgeType == PB.BADGES.CC then
             labelText = labelText .. " + " .. PB.FormatColorHex(PB.GetBadgeColor(PB.BADGES.CC)) .. "CC|r"
         elseif badgeType == PB.BADGES.IDLE then
@@ -927,7 +932,11 @@ function PB.RefreshPreview()
         labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "OUT_OF_RANGE" then
         color = PB.GetRingColor(PB.STATES.NORMAL)
-        alpha = PB.OUT_OF_RANGE_ALPHA
+        alpha = math.min(alpha, PB.OUT_OF_RANGE_ALPHA)
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+    elseif mode.key == "MOUNTED" then
+        color = PB.GetRingColor(PB.STATES.NORMAL)
+        alpha = math.min(alpha, PB.MOUNTED_ALPHA)
         labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "LOW_HEALTH" then
         stateKey = PB.STATES.LOW_HEALTH
@@ -1167,8 +1176,8 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show Idle in Combat Badge", 1, 1, 1)
         local idleTip = cfg.supportsPhaseShift
-            and "Displays a top-right clock corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp."
-            or "Displays a top-right clock corner badge (default yellow) when you are in combat and your pet has no target for 2 seconds. Automatically suppressed while Passive or CC'd."
+            and "Displays a top-right clock corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, mounted, or on a Phase-Shifted Imp."
+            or "Displays a top-right clock corner badge (default yellow) when you are in combat and your pet has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or mounted."
         GameTooltip:AddLine(idleTip, 0.85, 0.85, 0.90, true)
         GameTooltip:Show()
     end)
@@ -1300,7 +1309,7 @@ function PB.InitOptions()
     oorNote:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", 2, -3)
     oorNote:SetWidth(232)
     oorNote:SetJustifyH("LEFT")
-    oorNote:SetText("Out of Range dims static rings to 55%.")
+    oorNote:SetText("Static rings dim to 55% (OoR) or 45% (Mounted).")
 
     local badgeHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     badgeHeader:SetPoint("TOPLEFT", oorNote, "BOTTOMLEFT", 0, -6)
