@@ -52,6 +52,8 @@ local function RegisterWarlockEvents()
     eventFrame:RegisterEvent("UNIT_HEALTH")
     eventFrame:RegisterEvent("UNIT_MAXHEALTH")
     eventFrame:RegisterEvent("UNIT_FLAGS")
+    eventFrame:RegisterEvent("UNIT_AURA")
+    eventFrame:RegisterEvent("UNIT_TARGET")
     eventFrame:RegisterEvent("PET_BAR_UPDATE")
     eventFrame:RegisterEvent("PET_UI_UPDATE")
     eventFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
@@ -94,12 +96,14 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "UNIT_PET" then
         if PB.IsSafeValue(arg1) and arg1 == "player" then
             PB.petPlateUnit = nil
+            PB.petIdleSince = nil
             SchedulePetRefresh(true)
             C_Timer.After(0.05, function()
                 SchedulePetRefresh(true)
             end)
         end
-    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS" then
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS"
+        or event == "UNIT_AURA" or event == "UNIT_TARGET" then
         if PB.IsSafeValue(arg1) and arg1 == "pet" then
             SchedulePetRefresh(false)
         end
@@ -150,6 +154,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
         PB.petPlateUnit = nil
+        PB.petIdleSince = nil
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
@@ -157,7 +162,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                 PB.RefreshStatusNote()
             end
         end)
-    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        SchedulePetRefresh(false)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        PB.petIdleSince = nil
         SchedulePetRefresh(false)
     elseif event == "CVAR_UPDATE" then
         if type(arg1) == "string" and string.find(string.lower(arg1), "nameplate", 1, true) then

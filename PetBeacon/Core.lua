@@ -10,6 +10,8 @@ PB.ICON_STYLE_STATIC = "static"
 PB.DEFAULTS = {
     enabled = true,
     hidePetNameplate = true,
+    showCCBadge = true,
+    showIdleBadge = true,
     iconStyle = PB.ICON_STYLE_DEMON,
     size = 34,
     offsetY = 12,
@@ -33,6 +35,12 @@ PB.STATES = {
     NORMAL = "NORMAL",
 }
 
+PB.BADGES = {
+    NONE = "NONE",
+    CC = "CC",
+    IDLE = "IDLE",
+}
+
 PB.RING_COLORS = {
     PASSIVE = { r = 1.00, g = 0.20, b = 0.20 },
     LOW_HEALTH = { r = 1.00, g = 0.62, b = 0.08 },
@@ -40,7 +48,13 @@ PB.RING_COLORS = {
     NORMAL = { r = 0.68, g = 0.36, b = 0.98 },
 }
 
+PB.BADGE_COLORS = {
+    CC = { r = 0.22, g = 0.85, b = 1.00 },
+    IDLE = { r = 1.00, g = 0.84, b = 0.16 },
+}
+
 PB.OUT_OF_RANGE_ALPHA = 0.55
+PB.IDLE_GRACE_SECONDS = 2.0
 
 -- Mutable runtime state shared across modules
 PB.db = nil
@@ -48,6 +62,7 @@ PB.isWarlock = false
 PB.petPlate = nil
 PB.petPlateUnit = nil
 PB.petPlateForbidden = false
+PB.petIdleSince = nil
 PB.previewEnabled = false
 PB.settingsCategory = nil
 PB.ellesmereUIInstalled = false
@@ -103,9 +118,40 @@ local COMBAT_RANGE_SPELLS = {
     755,   -- Health Funnel (20-45 yd)
 }
 
+local PHASE_SHIFT_SPELL_ID = 4511
+
+-- Fallback loss-of-control spell IDs when HARMFUL|CROWD_CONTROL filter is unavailable
+local FALLBACK_CC_SPELL_IDS = {
+    [118] = true,   -- Polymorph
+    [339] = true,   -- Entangling Roots
+    [408] = true,   -- Kidney Shot
+    [710] = true,   -- Banish
+    [853] = true,   -- Hammer of Justice
+    [1513] = true,  -- Scare Beast
+    [1776] = true,  -- Gouge
+    [1833] = true,  -- Cheap Shot
+    [2094] = true,  -- Blind
+    [2637] = true,  -- Hibernate
+    [3355] = true,  -- Freezing Trap
+    [5211] = true,  -- Bash
+    [5246] = true,  -- Intimidating Shout
+    [5484] = true,  -- Howl of Terror
+    [5782] = true,  -- Fear
+    [6358] = true,  -- Seduction
+    [6770] = true,  -- Sap
+    [6789] = true,  -- Death Coil
+    [8122] = true,  -- Psychic Scream
+    [9005] = true,  -- Pounce
+    [18647] = true, -- Banish (Rank 2)
+    [19503] = true, -- Scatter Shot
+    [20066] = true, -- Repentance
+    [33786] = true, -- Cyclone
+}
+
 local petAbilityNameToDemon = {}
 local petAbilityIDToDemon = {}
 local signatureSpellsBuilt = false
+local cachedPhaseShiftName = nil
 
 local cachedLowHealthThreshold = nil
 local cachedLowHealthBaseAlpha = nil
@@ -241,6 +287,12 @@ function PB.InitDB()
     if type(db.hidePetNameplate) ~= "boolean" then
         db.hidePetNameplate = PB.DEFAULTS.hidePetNameplate
     end
+    if type(db.showCCBadge) ~= "boolean" then
+        db.showCCBadge = PB.DEFAULTS.showCCBadge
+    end
+    if type(db.showIdleBadge) ~= "boolean" then
+        db.showIdleBadge = PB.DEFAULTS.showIdleBadge
+    end
     if db.iconStyle ~= PB.ICON_STYLE_DEMON and db.iconStyle ~= PB.ICON_STYLE_STATIC then
         db.iconStyle = PB.DEFAULTS.iconStyle
     end
@@ -282,7 +334,7 @@ function PB.SetSetting(key, value)
         if value ~= PB.ICON_STYLE_DEMON and value ~= PB.ICON_STYLE_STATIC then
             value = PB.DEFAULTS.iconStyle
         end
-    elseif key == "enabled" or key == "hidePetNameplate" then
+    elseif key == "enabled" or key == "hidePetNameplate" or key == "showCCBadge" or key == "showIdleBadge" then
         value = not not value
     end
 
@@ -527,6 +579,209 @@ function PB.EvaluatePetState()
     end
 
     return baseState, baseColor, baseAlpha, false, false, nil, nil
+end
+
+function PB.IsPetPhaseShifted()
+    local exists = UnitExists("pet")
+    if not IsSafeValue(exists) or not exists then
+        return false
+    end
+
+    if C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID then
+        local ok, aura = pcall(C_UnitAuras.GetUnitAuraBySpellID, "pet", PHASE_SHIFT_SPELL_ID)
+        if ok and aura ~= nil then
+            return true
+        end
+    end
+
+    if not cachedPhaseShiftName then
+        cachedPhaseShiftName = GetSpellNameSafe(PHASE_SHIFT_SPELL_ID)
+    end
+
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "pet", i, "HELPFUL")
+            if not ok or not aura then
+                break
+            end
+            if IsSafeValue(aura.spellId) and aura.spellId == PHASE_SHIFT_SPELL_ID then
+                return true
+            end
+            if cachedPhaseShiftName and IsSafeValue(aura.name) and aura.name == cachedPhaseShiftName then
+                return true
+            end
+        end
+    elseif UnitBuff then
+        for i = 1, 40 do
+            local ok, name, _, _, _, _, _, _, _, _, spellID = pcall(UnitBuff, "pet", i)
+            if not ok or not name then
+                break
+            end
+            if IsSafeValue(spellID) and spellID == PHASE_SHIFT_SPELL_ID then
+                return true
+            end
+            if cachedPhaseShiftName and IsSafeValue(name) and name == cachedPhaseShiftName then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+function PB.IsPetCrowdControlled()
+    local exists = UnitExists("pet")
+    if not IsSafeValue(exists) or not exists then
+        return false
+    end
+
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        local okCC, ccAura = pcall(C_UnitAuras.GetAuraDataByIndex, "pet", 1, "HARMFUL|CROWD_CONTROL")
+        if okCC and ccAura then
+            return true
+        end
+
+        for i = 1, 40 do
+            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "pet", i, "HARMFUL")
+            if not ok or not aura then
+                break
+            end
+            if IsSafeValue(aura.spellId) and aura.spellId and FALLBACK_CC_SPELL_IDS[aura.spellId] then
+                return true
+            end
+        end
+    elseif UnitDebuff then
+        for i = 1, 40 do
+            local ok, name, _, _, _, _, _, _, _, _, spellID = pcall(UnitDebuff, "pet", i)
+            if not ok or not name then
+                break
+            end
+            if IsSafeValue(spellID) and spellID and FALLBACK_CC_SPELL_IDS[spellID] then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function IsPetEngagedInCombat()
+    local observedSafeSignal = false
+
+    local hasTarget = UnitExists("pettarget")
+    if IsSafeValue(hasTarget) then
+        observedSafeSignal = true
+        if hasTarget then
+            local targetDead = UnitIsDeadOrGhost("pettarget")
+            if not (IsSafeValue(targetDead) and targetDead) then
+                return true, true
+            end
+        end
+    end
+
+    if IsPetAttackActive then
+        local ok, attackActive = pcall(IsPetAttackActive)
+        if ok and IsSafeValue(attackActive) then
+            observedSafeSignal = true
+            if attackActive then
+                return true, true
+            end
+        end
+    end
+
+    local numSlots = NUM_PET_ACTION_SLOTS or 10
+    for i = 1, numSlots do
+        local name, _, isToken, isActive = GetPetActionInfo(i)
+        if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_ACTION_ATTACK" then
+            if IsSafeValue(isActive) then
+                observedSafeSignal = true
+                if isActive == true or isActive == 1 then
+                    return true, true
+                end
+            end
+            break
+        end
+    end
+
+    if UnitCastingInfo then
+        local ok, spellName = pcall(UnitCastingInfo, "pet")
+        if ok and IsSafeValue(spellName) and spellName ~= nil then
+            return true, true
+        end
+    end
+    if UnitChannelInfo then
+        local ok, spellName = pcall(UnitChannelInfo, "pet")
+        if ok and IsSafeValue(spellName) and spellName ~= nil then
+            return true, true
+        end
+    end
+
+    return false, observedSafeSignal
+end
+
+function PB.IsPetIdleInCombat(isPassive, isCC)
+    if isPassive or isCC or not PB.HasActivePet() then
+        PB.petIdleSince = nil
+        return false
+    end
+
+    local inCombat = (InCombatLockdown and InCombatLockdown()) or false
+    if not inCombat and UnitAffectingCombat then
+        local ok, combat = pcall(UnitAffectingCombat, "player")
+        if ok and IsSafeValue(combat) and combat then
+            inCombat = true
+        end
+    end
+    if not inCombat then
+        PB.petIdleSince = nil
+        return false
+    end
+
+    if PB.IsPetPhaseShifted() then
+        PB.petIdleSince = nil
+        return false
+    end
+
+    local engaged, canDetermine = IsPetEngagedInCombat()
+    if engaged or not canDetermine then
+        PB.petIdleSince = nil
+        return false
+    end
+
+    local now = GetTime and GetTime() or 0
+    if not PB.petIdleSince then
+        PB.petIdleSince = now
+        return false
+    end
+
+    return (now - PB.petIdleSince) >= PB.IDLE_GRACE_SECONDS
+end
+
+function PB.EvaluatePetBadge(isPassive)
+    if not PB.HasActivePet() then
+        PB.petIdleSince = nil
+        return PB.BADGES.NONE
+    end
+
+    local db = PB.db or PB.DEFAULTS
+    if not db.showCCBadge and not db.showIdleBadge then
+        PB.petIdleSince = nil
+        return PB.BADGES.NONE
+    end
+
+    if PB.IsPetCrowdControlled() then
+        PB.petIdleSince = nil
+        if db.showCCBadge then
+            return PB.BADGES.CC
+        end
+        return PB.BADGES.NONE
+    end
+
+    if db.showIdleBadge and PB.IsPetIdleInCombat(isPassive, false) then
+        return PB.BADGES.IDLE
+    end
+
+    return PB.BADGES.NONE
 end
 
 local function GetOptionalCVarBool(cvarName)

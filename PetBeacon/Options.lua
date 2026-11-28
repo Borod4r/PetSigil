@@ -11,6 +11,7 @@ local previewStateText = nil
 local statusText = nil
 local dropdownMenu = nil
 local isRefreshingUI = false
+local previewModeIndex = 1
 
 local ICON_STYLE_OPTIONS = {
     { value = PB.ICON_STYLE_DEMON, label = "Active Demon" },
@@ -22,6 +23,16 @@ local STATE_LABELS = {
     LOW_HEALTH = "|cffffaa22Low Health (Amber)|r",
     OUT_OF_RANGE = "|cffb266ffOut of Range (55%)|r",
     NORMAL = "|cffb266ffNormal Active (Violet)|r",
+}
+
+local PREVIEW_MODES = {
+    { key = "LIVE", label = "Live" },
+    { key = "NORMAL", label = "|cffb266ffNormal Active (Violet)|r" },
+    { key = "OUT_OF_RANGE", label = "|cffb266ffOut of Range (55%)|r" },
+    { key = "LOW_HEALTH", label = "|cffffaa22Low Health (Amber)|r" },
+    { key = "PASSIVE", label = "|cffff4d4dPassive Stance (Red)|r" },
+    { key = "CC", label = "|cff38d9ffPet CC'd (Cyan Badge)|r" },
+    { key = "IDLE", label = "|cffffd629Idle in Combat (Yellow Badge)|r" },
 }
 
 local function ApplyBorderTextures(frame, r, g, b, a)
@@ -263,7 +274,7 @@ local function CreatePreviewStage(parent)
     placeholder:SetPoint("CENTER", stage, "CENTER", 0, 0)
     placeholder:SetWidth(195)
     placeholder:SetJustifyH("CENTER")
-    placeholder:SetText("Click 'Preview Beacon' to preview size, offsets, icon style, and opacity.")
+    placeholder:SetText("Click 'Preview' or 'Cycle State' to inspect size, offsets, rings, and badges.")
 
     local stateLabel = stage:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     stateLabel:SetPoint("BOTTOM", stage, "BOTTOM", 0, 12)
@@ -286,11 +297,12 @@ function PB.RefreshPreview()
     end
 
     if controls.previewButton then
-        controls.previewButton:SetText(PB.previewEnabled and "Preview Beacon: On" or "Preview Beacon: Off")
+        controls.previewButton:SetText(PB.previewEnabled and "Preview: On" or "Preview: Off")
     end
 
     if not PB.previewEnabled then
         previewBeacon:StopPulse()
+        previewBeacon:ApplyBadge(PB.BADGES.NONE)
         previewBeacon:Hide()
         previewMockPlate:Hide()
         previewStateText:Hide()
@@ -319,23 +331,62 @@ function PB.RefreshPreview()
     local texturePath, texCoords = PB.GetBeaconIconInfo(true)
     previewBeacon:ApplyIcon(texturePath, texCoords)
 
-    local stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha
-    if PB.HasActivePet() then
-        stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+    local mode = PREVIEW_MODES[previewModeIndex] or PREVIEW_MODES[1]
+    local stateKey = PB.STATES.NORMAL
+    local color = PB.RING_COLORS.NORMAL
+    local alpha = db.opacity / 100
+    local shouldPulse = false
+    local useSecretLowHealth = false
+    local secretOverlayAlpha = nil
+    local secretBeaconAlpha = nil
+    local badgeType = PB.BADGES.NONE
+    local labelText = STATE_LABELS.NORMAL
+
+    if mode.key == "LIVE" then
+        if PB.HasActivePet() then
+            stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+            badgeType = PB.EvaluatePetBadge(stateKey == PB.STATES.PASSIVE)
+        end
+        labelText = STATE_LABELS[stateKey] or STATE_LABELS.NORMAL
+        if badgeType == PB.BADGES.CC then
+            labelText = labelText .. " + |cff38d9ffCC|r"
+        elseif badgeType == PB.BADGES.IDLE then
+            labelText = labelText .. " + |cffffd629Idle|r"
+        end
+    elseif mode.key == "OUT_OF_RANGE" then
+        stateKey = PB.STATES.OUT_OF_RANGE
+        color = PB.RING_COLORS.OUT_OF_RANGE
+        alpha = PB.OUT_OF_RANGE_ALPHA
+        labelText = mode.label
+    elseif mode.key == "LOW_HEALTH" then
+        stateKey = PB.STATES.LOW_HEALTH
+        color = PB.RING_COLORS.LOW_HEALTH
+        alpha = 1.0
+        shouldPulse = true
+        labelText = mode.label
+    elseif mode.key == "PASSIVE" then
+        stateKey = PB.STATES.PASSIVE
+        color = PB.RING_COLORS.PASSIVE
+        alpha = 1.0
+        shouldPulse = true
+        labelText = mode.label
+    elseif mode.key == "CC" then
+        badgeType = PB.BADGES.CC
+        labelText = db.showCCBadge and mode.label or (mode.label .. " |cff9a9aa8(Off)|r")
+    elseif mode.key == "IDLE" then
+        badgeType = PB.BADGES.IDLE
+        labelText = db.showIdleBadge and mode.label or (mode.label .. " |cff9a9aa8(Off)|r")
     else
-        stateKey = PB.STATES.NORMAL
-        color = PB.RING_COLORS.NORMAL
-        alpha = db.opacity / 100
-        shouldPulse = false
-        useSecretLowHealth = false
+        labelText = mode.label
     end
 
     previewBeacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
+    previewBeacon:ApplyBadge(badgeType)
     previewBeacon:ClearAllPoints()
     previewBeacon:SetPoint("BOTTOM", previewMockPlate, "TOP", db.offsetX, db.offsetY)
     previewBeacon:Show()
 
-    previewStateText:SetText(STATE_LABELS[stateKey] or STATE_LABELS.NORMAL)
+    previewStateText:SetText(labelText)
 end
 
 function PB.RefreshStatusNote()
@@ -344,6 +395,19 @@ function PB.RefreshStatusNote()
     end
     local _, message = PB.GetFriendlyNameplateStatus()
     statusText:SetText(message)
+end
+
+local function SyncDependentCheckboxLabels(enabled)
+    local fontObj = enabled and "GameFontNormal" or "GameFontDisable"
+    if controls.hidePetNameplateLabel then
+        controls.hidePetNameplateLabel:SetFontObject(fontObj)
+    end
+    if controls.showCCBadgeLabel then
+        controls.showCCBadgeLabel:SetFontObject(fontObj)
+    end
+    if controls.showIdleBadgeLabel then
+        controls.showIdleBadgeLabel:SetFontObject(fontObj)
+    end
 end
 
 function PB.RefreshOptionsUI()
@@ -356,9 +420,9 @@ function PB.RefreshOptionsUI()
 
     controls.enabled:SetChecked(db.enabled)
     controls.hidePetNameplate:SetChecked(db.hidePetNameplate)
-    if controls.hidePetNameplateLabel then
-        controls.hidePetNameplateLabel:SetFontObject(db.enabled and "GameFontNormal" or "GameFontDisable")
-    end
+    controls.showCCBadge:SetChecked(db.showCCBadge)
+    controls.showIdleBadge:SetChecked(db.showIdleBadge)
+    SyncDependentCheckboxLabels(db.enabled)
     controls.iconStyle.text:SetText(GetIconStyleLabel(db.iconStyle))
     controls.size.slider:SetValue(db.size)
     controls.size.valueText:SetText(controls.size.formatFn(db.size))
@@ -420,16 +484,14 @@ function PB.InitOptions()
         CloseDropdownMenu()
         local checked = self:GetChecked()
         PB.SetSetting("enabled", checked)
-        if controls.hidePetNameplateLabel then
-            controls.hidePetNameplateLabel:SetFontObject(checked and "GameFontNormal" or "GameFontDisable")
-        end
+        SyncDependentCheckboxLabels(checked)
     end)
     controls.enabled = enableCheck
 
     -- Hide Own Pet Nameplate checkbox
     local hidePlateCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     hidePlateCheck:SetSize(26, 26)
-    hidePlateCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 0, -2)
+    hidePlateCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 0, -1)
     local hidePlateLabel = hidePlateCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     hidePlateLabel:SetPoint("LEFT", hidePlateCheck, "RIGHT", 6, 0)
     hidePlateLabel:SetText("Hide Own Pet Nameplate")
@@ -457,11 +519,73 @@ function PB.InitOptions()
     controls.hidePetNameplate = hidePlateCheck
     controls.hidePetNameplateLabel = hidePlateLabel
 
+    -- Show CC Badge checkbox
+    local ccBadgeCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    ccBadgeCheck:SetSize(26, 26)
+    ccBadgeCheck:SetPoint("TOPLEFT", hidePlateCheck, "BOTTOMLEFT", 0, -1)
+    local ccBadgeLabel = ccBadgeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    ccBadgeLabel:SetPoint("LEFT", ccBadgeCheck, "RIGHT", 6, 0)
+    ccBadgeLabel:SetText("Show CC Badge")
+    ccBadgeCheck:SetScript("OnClick", function(self)
+        CloseDropdownMenu()
+        PB.SetSetting("showCCBadge", self:GetChecked())
+    end)
+    ccBadgeCheck:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Show CC Badge", 1, 1, 1)
+        GameTooltip:AddLine(
+            "Displays a solid cyan top-right corner badge when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
+            0.85, 0.85, 0.90, true
+        )
+        GameTooltip:Show()
+    end)
+    ccBadgeCheck:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    controls.showCCBadge = ccBadgeCheck
+    controls.showCCBadgeLabel = ccBadgeLabel
+
+    -- Show Idle in Combat Badge checkbox
+    local idleBadgeCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    idleBadgeCheck:SetSize(26, 26)
+    idleBadgeCheck:SetPoint("TOPLEFT", ccBadgeCheck, "BOTTOMLEFT", 0, -1)
+    local idleBadgeLabel = idleBadgeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    idleBadgeLabel:SetPoint("LEFT", idleBadgeCheck, "RIGHT", 6, 0)
+    idleBadgeLabel:SetText("Show Idle in Combat Badge")
+    idleBadgeCheck:SetScript("OnClick", function(self)
+        CloseDropdownMenu()
+        PB.SetSetting("showIdleBadge", self:GetChecked())
+    end)
+    idleBadgeCheck:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Show Idle in Combat Badge", 1, 1, 1)
+        GameTooltip:AddLine(
+            "Displays a solid yellow top-right corner badge when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.",
+            0.85, 0.85, 0.90, true
+        )
+        GameTooltip:Show()
+    end)
+    idleBadgeCheck:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    controls.showIdleBadge = idleBadgeCheck
+    controls.showIdleBadgeLabel = idleBadgeLabel
+
     -- Icon Style dropdown
     local iconStyleDrop = CreateCustomDropdown(panel, "Icon Style", function(value)
         PB.SetSetting("iconStyle", value)
     end)
-    iconStyleDrop:SetPoint("TOPLEFT", hidePlateCheck, "BOTTOMLEFT", 2, -8)
+    iconStyleDrop:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 2, -6)
     controls.iconStyle = iconStyleDrop
 
     -- Beacon Size slider
@@ -470,7 +594,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("size", v)
     end)
-    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -10)
+    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -8)
     controls.size = sizeSlider
 
     -- Vertical Offset (Y) slider
@@ -479,7 +603,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("offsetY", v)
     end)
-    offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -8)
+    offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -6)
     controls.offsetY = offsetYSlider
 
     -- Horizontal Offset (X) slider
@@ -488,7 +612,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("offsetX", v)
     end)
-    offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -8)
+    offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -6)
     controls.offsetX = offsetXSlider
 
     -- Normal Opacity slider
@@ -497,7 +621,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("opacity", v)
     end)
-    opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -8)
+    opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -6)
     controls.opacity = opacitySlider
 
     -- Low Health Alert slider
@@ -509,28 +633,47 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("lowHealthThreshold", v)
     end)
-    lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -8)
+    lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -6)
     controls.lowHealth = lowHealthSlider
 
     -- Embedded Live Preview stage (right column)
     previewStage = CreatePreviewStage(panel)
     previewStage:SetPoint("TOPRIGHT", statusBox, "BOTTOMRIGHT", 0, -12)
 
-    -- Preview Beacon toggle button right below the preview stage
+    -- Preview toggle & state cycle buttons right below the preview stage
     local previewBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    previewBtn:SetSize(235, 26)
-    previewBtn:SetPoint("TOP", previewStage, "BOTTOM", 0, -10)
-    previewBtn:SetText("Preview Beacon: Off")
+    previewBtn:SetSize(130, 26)
+    previewBtn:SetPoint("TOPLEFT", previewStage, "BOTTOMLEFT", 0, -10)
+    previewBtn:SetText("Preview: Off")
     previewBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
         PB.previewEnabled = not PB.previewEnabled
+        if not PB.previewEnabled then
+            previewModeIndex = 1
+        end
         PB.RefreshPreview()
     end)
     controls.previewButton = previewBtn
 
-    -- Ring Legend beneath Preview button
+    local cycleBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    cycleBtn:SetSize(99, 26)
+    cycleBtn:SetPoint("TOPRIGHT", previewStage, "BOTTOMRIGHT", 0, -10)
+    cycleBtn:SetText("Cycle State")
+    cycleBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        if not PB.previewEnabled then
+            PB.previewEnabled = true
+            previewModeIndex = 2
+        else
+            previewModeIndex = (previewModeIndex % #PREVIEW_MODES) + 1
+        end
+        PB.RefreshPreview()
+    end)
+    controls.cyclePreviewButton = cycleBtn
+
+    -- Ring & Badge Legend beneath Preview buttons
     local legend = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    legend:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -10)
+    legend:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -8)
     legend:SetWidth(232)
     legend:SetJustifyH("LEFT")
     legend:SetText(
@@ -538,7 +681,9 @@ function PB.InitOptions()
         "1. |cffff4d4dRed (Pulse)|r — Passive stance\n" ..
         "2. |cffffaa22Amber (Pulse)|r — Below low HP %\n" ..
         "3. |cffb266ffViolet (55%)|r — Out of range\n" ..
-        "4. |cffb266ffViolet|r — Normal active"
+        "4. |cffb266ffViolet|r — Normal active\n" ..
+        "|cffd8c8ffCorner Badge (Top-Right):|r\n" ..
+        "|cff38d9ffCyan Dot|r — CC'd  |  |cffffd629Yellow Dot|r — Idle"
     )
 
     -- Modern Settings API & legacy InterfaceOptions callbacks
@@ -561,6 +706,7 @@ function PB.InitOptions()
 
     panel:SetScript("OnHide", function()
         CloseDropdownMenu()
+        previewModeIndex = 1
         if PB.previewEnabled then
             PB.previewEnabled = false
             PB.RefreshPreview()

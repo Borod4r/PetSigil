@@ -351,6 +351,22 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     icon:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
     ApplyCircleMask(bodyLayer, icon)
 
+    -- Top-Right plain-color corner badge overlay (Pet CC'd / Idle in Combat)
+    local badgeFrame = CreateFrame("Frame", nil, bodyLayer)
+    badgeFrame:SetFrameLevel(baseLevel + 2)
+    badgeFrame:EnableMouse(false)
+    badgeFrame:Hide()
+
+    local badgeOutline = badgeFrame:CreateTexture(nil, "BACKGROUND", nil, 0)
+    badgeOutline:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
+    badgeOutline:SetColorTexture(0.04, 0.03, 0.06, 0.95)
+    ApplyCircleMask(badgeFrame, badgeOutline)
+
+    local badgeDot = badgeFrame:CreateTexture(nil, "ARTWORK", nil, 0)
+    badgeDot:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
+    badgeDot:SetColorTexture(0.22, 0.85, 1.00, 1.0)
+    ApplyCircleMask(badgeFrame, badgeDot)
+
     f.pulse = pulse
     f.pulseGroup = pulseGroup
     f.lowHealthPulseFrame = lowHealthPulseFrame
@@ -362,6 +378,9 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f.lowHealthRing = lowHealthRing
     f.innerRim = innerRim
     f.icon = icon
+    f.badgeFrame = badgeFrame
+    f.badgeOutline = badgeOutline
+    f.badgeDot = badgeDot
     f._isPulsing = false
     f._isLowHealthPulsing = false
 
@@ -378,6 +397,27 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self.lowHealthRing:SetSize(d, d)
         self.innerRim:SetSize(innerDiameter + 2, innerDiameter + 2)
         self.icon:SetSize(innerDiameter, innerDiameter)
+
+        local badgeSize = math.max(8, math.min(18, math.floor(d * 0.34 + 0.5)))
+        local outlinePad = (badgeSize >= 14) and 4 or 3
+        local badgeInset = math.floor(d * 0.14 + 0.5)
+
+        self.badgeFrame:SetSize(badgeSize, badgeSize)
+        self.badgeFrame:ClearAllPoints()
+        self.badgeFrame:SetPoint("CENTER", self, "TOPRIGHT", -badgeInset, -badgeInset)
+        self.badgeOutline:SetSize(badgeSize + outlinePad, badgeSize + outlinePad)
+        self.badgeDot:SetSize(badgeSize, badgeSize)
+    end
+
+    function f:ApplyBadge(badgeType)
+        local color = badgeType and PB.BADGE_COLORS[badgeType]
+        if not color then
+            self.badgeFrame:Hide()
+            return
+        end
+
+        self.badgeDot:SetColorTexture(color.r, color.g, color.b, 1.0)
+        self.badgeFrame:Show()
     end
 
     function f:ApplyIcon(texturePath, texCoords)
@@ -482,6 +522,7 @@ function PB.HideBeacon()
     anchoredOffsetY = nil
     if worldBeacon then
         worldBeacon:StopPulse()
+        worldBeacon:ApplyBadge(PB.BADGES.NONE)
         worldBeacon:Hide()
     end
 end
@@ -549,8 +590,11 @@ function PB.RefreshBeacon(forceLayout)
     local texturePath, texCoords = PB.GetBeaconIconInfo(false)
     beacon:ApplyIcon(texturePath, texCoords)
 
-    local _, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+    local stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
     beacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
+
+    local badgeType = PB.EvaluatePetBadge(stateKey == PB.STATES.PASSIVE)
+    beacon:ApplyBadge(badgeType)
 
     if forceLayout or anchoredPlate ~= plate or anchoredOffsetX ~= db.offsetX or anchoredOffsetY ~= db.offsetY then
         beacon:ClearAllPoints()
