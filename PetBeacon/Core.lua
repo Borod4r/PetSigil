@@ -13,6 +13,10 @@ PB.DEFAULTS = {
     hidePetNameplate = true,
     showCCBadge = true,
     showIdleBadge = true,
+    fallbackEnabled = true,
+    fallbackLocked = true,
+    fallbackX = 0,
+    fallbackY = -140,
     iconStyle = PB.ICON_STYLE_PET,
     size = 34,
     offsetY = 12,
@@ -20,6 +24,11 @@ PB.DEFAULTS = {
     opacity = 95,
     lowHealthThreshold = 35,
 }
+
+PB.FALLBACK_POS_LIMIT = 4000
+PB.FALLBACK_HOLD_SECONDS = 0.3
+PB.FALLBACK_FADE_OUT_SECONDS = 0.16
+PB.FALLBACK_FADE_IN_SECONDS = 0.18
 
 PB.LIMITS = {
     size = { min = 16, max = 64, step = 1 },
@@ -96,6 +105,7 @@ PB.isSupportedClass = false
 PB.petPlate = nil
 PB.petPlateUnit = nil
 PB.petPlateForbidden = false
+PB.beaconMode = "HIDDEN"
 PB.petIdleSince = nil
 PB.wasMounted = false
 PB.lastUnmountedStance = nil
@@ -1142,11 +1152,18 @@ end
 
 function PB.GetFriendlyNameplateStatus()
     local euiNP = PB.DetectEllesmereUI()
+    local fallbackOn = (PB.db == nil) or (PB.db.fallbackEnabled ~= false)
     local friendsOn = GetOptionalCVarBool("nameplateShowFriends")
     if friendsOn == nil then
         friendsOn = GetOptionalCVarBool("nameplateShowFriendlyPlayers")
     end
     if friendsOn == false then
+        if fallbackOn then
+            if euiNP then
+                return "DISABLED", "|cffffa834Friendly Nameplates: Disabled|r — Using static fallback. Enable (Shift+V) in WoW Options or EllesmereUI (/eui) for 3D tracking."
+            end
+            return "DISABLED", "|cffffa834Friendly Nameplates: Disabled|r — Using static fallback. Enable Friendly Nameplates (Shift+V) in WoW Options for 3D tracking."
+        end
         if euiNP then
             return "DISABLED", "|cffffa834Friendly Nameplates: Disabled|r — Enable Friendly Nameplates (Shift+V) in WoW Options or EllesmereUI (/eui) to display the beacon."
         end
@@ -1156,6 +1173,12 @@ function PB.GetFriendlyNameplateStatus()
     local petsOn = GetOptionalCVarBool("nameplateShowFriendlyPets")
     local minionsOn = GetOptionalCVarBool("nameplateShowFriendlyMinions")
     if petsOn == false or (petsOn == nil and minionsOn == false) then
+        if fallbackOn then
+            if euiNP then
+                return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Using static fallback. Enable Friendly Pet Nameplates in EllesmereUI (/eui) or WoW Options for 3D tracking."
+            end
+            return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Using static fallback. Enable Friendly Minion/Pet Nameplates in WoW Options for 3D tracking."
+        end
         if euiNP then
             return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Enable Show Friendly Pet Nameplates in EllesmereUI (/eui) or WoW Options."
         end
@@ -1163,6 +1186,9 @@ function PB.GetFriendlyNameplateStatus()
     end
 
     if PB.petPlateForbidden then
+        if fallbackOn then
+            return "FORBIDDEN", "|cff4dff79Instance Fallback Active:|r Friendly nameplates are restricted in this instance; displaying beacon at static position."
+        end
         return "FORBIDDEN", "|cffffa834Instance Restriction:|r Friendly nameplates are restricted by the client in this instance."
     end
 

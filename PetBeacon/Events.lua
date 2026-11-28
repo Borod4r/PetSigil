@@ -43,8 +43,43 @@ end
 local function RegisterSlashCommands()
     SLASH_PETBEACON1 = "/pb"
     SLASH_PETBEACON2 = "/petbeacon"
-    SlashCmdList["PETBEACON"] = function()
-        PB.OpenOptions()
+    SlashCmdList["PETBEACON"] = function(msg)
+        local cmd = string.lower(string.match(msg or "", "^%s*(%S*)") or "")
+        if cmd == "" then
+            PB.OpenOptions()
+            return
+        end
+
+        if not PB.isSupportedClass then
+            print(PB.PREFIX .. ": Active on Warlock and Hunter characters only.")
+            return
+        end
+
+        if cmd == "unlock" then
+            local enabledNow = false
+            if PB.db and not PB.db.fallbackEnabled then
+                PB.SetSetting("fallbackEnabled", true)
+                enabledNow = true
+            end
+            PB.SetFallbackLocked(false)
+            if enabledNow then
+                print(PB.PREFIX .. ": Static fallback enabled & unlocked. Drag the mover, then Right-Click it or run /pb lock.")
+            else
+                print(PB.PREFIX .. ": Static fallback position unlocked. Drag the mover, then Right-Click it or run /pb lock.")
+            end
+        elseif cmd == "lock" then
+            PB.SetFallbackLocked(true)
+            print(PB.PREFIX .. ": Static fallback position locked.")
+        elseif cmd == "resetpos" then
+            PB.ResetFallbackPosition()
+            print(PB.PREFIX .. ": Static fallback position reset to default.")
+        elseif cmd == "status" then
+            if PB.GetBeaconDebugSummary then
+                print(PB.PREFIX .. ": " .. PB.GetBeaconDebugSummary())
+            end
+        else
+            print(PB.PREFIX .. ": Commands — /pb (Options), /pb unlock, /pb lock, /pb resetpos")
+        end
     end
 end
 
@@ -90,10 +125,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         PB.DetectEllesmereUI()
         PB.InstallNamePlateDriverHooks()
         PB.InitOptions()
+        PB.SyncFallbackMover()
         RegisterPetEvents()
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
+            PB.SyncFallbackMover()
         end)
         return
     end
@@ -147,6 +184,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                 end
             end
             if isTracked then
+                PB.CaptureWorldBeaconPosition()
                 if arg1 == PB.petPlateUnit then
                     PB.petPlateUnit = nil
                 end
@@ -165,9 +203,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
         PB.petPlateUnit = nil
         PB.petIdleSince = nil
+        if event == "PLAYER_ENTERING_WORLD" then
+            PB.ClearWorldPositionHistory()
+        end
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
+            PB.SyncFallbackMover()
             if PB.RefreshStatusNote then
                 PB.RefreshStatusNote()
             end

@@ -2,6 +2,10 @@
 local _, PB = ...
 
 local optionsPanel = nil
+local optionsScrollFrame = nil
+local optionsScrollChild = nil
+local optionsScrollBar = nil
+local optionsScrollThumb = nil
 local controls = {}
 local colorSwatches = {}
 local previewStage = nil
@@ -15,7 +19,12 @@ local profileDropdownMenu = nil
 local profileMenuButtons = {}
 local popupsRegistered = false
 local isRefreshingUI = false
+local isUpdatingScroll = false
 local previewModeIndex = 1
+
+local OPTIONS_CONTENT_WIDTH = 600
+local OPTIONS_CONTENT_HEIGHT = 656
+local OPTIONS_SCROLL_STEP = 36
 
 local PREVIEW_MODES = {
     { key = "LIVE", label = "Live" },
@@ -410,7 +419,7 @@ local function RebuildProfileDropdownMenu()
     end
 end
 
-local function CreateProfileBar(parent)
+local function CreateProfileBar(parent, menuParent)
     EnsureProfilePopups()
 
     local bar = CreateFrame("Frame", nil, parent)
@@ -448,7 +457,7 @@ local function CreateProfileBar(parent)
     highlight:SetAllPoints(button)
     highlight:SetColorTexture(0.68, 0.36, 0.98, 0.18)
 
-    profileDropdownMenu = CreateFrame("Frame", nil, bar)
+    profileDropdownMenu = CreateFrame("Frame", nil, menuParent or bar)
     profileDropdownMenu:SetFrameStrata("DIALOG")
     profileDropdownMenu:SetFrameLevel(button:GetFrameLevel() + 20)
     profileDropdownMenu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
@@ -530,7 +539,7 @@ local function CreateProfileBar(parent)
     return bar
 end
 
-local function CreateCustomDropdown(parent, labelText, onSelect)
+local function CreateCustomDropdown(parent, labelText, onSelect, menuParent)
     local options = GetIconStyleOptions()
     local container = CreateFrame("Frame", nil, parent)
     container:SetSize(310, 44)
@@ -562,7 +571,7 @@ local function CreateCustomDropdown(parent, labelText, onSelect)
     highlight:SetAllPoints(button)
     highlight:SetColorTexture(0.68, 0.36, 0.98, 0.18)
 
-    dropdownMenu = CreateFrame("Frame", nil, container)
+    dropdownMenu = CreateFrame("Frame", nil, menuParent or container)
     dropdownMenu:SetFrameStrata("DIALOG")
     dropdownMenu:SetFrameLevel(button:GetFrameLevel() + 20)
     dropdownMenu:SetSize(200, (#options * 24) + 6)
@@ -613,7 +622,7 @@ end
 
 local function CreatePreviewStage(parent)
     local stage = CreateFrame("Frame", nil, parent)
-    stage:SetSize(235, 176)
+    stage:SetSize(235, 224)
     stage:SetClipsChildren(true)
 
     local bg = stage:CreateTexture(nil, "BACKGROUND")
@@ -628,7 +637,7 @@ local function CreatePreviewStage(parent)
     -- Mock friendly nameplate anchor positioned near lower center of stage
     local mockPlate = CreateFrame("Frame", nil, stage)
     mockPlate:SetSize(112, 16)
-    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -36)
+    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -62)
     mockPlate:Hide()
 
     local mockName = mockPlate:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1012,6 +1021,31 @@ function PB.RefreshStatusNote()
     statusText:SetText(message)
 end
 
+local function SyncFallbackControlsUI()
+    if not PB.db then
+        return
+    end
+    local db = PB.db
+    local active = db.enabled == true and db.fallbackEnabled == true
+
+    if controls.fallbackLockButton then
+        controls.fallbackLockButton:SetText(db.fallbackLocked and "Unlock Position" or "Lock Position")
+        controls.fallbackLockButton:SetEnabled(active)
+    end
+    if controls.fallbackResetButton then
+        controls.fallbackResetButton:SetEnabled(active)
+    end
+    if controls.fallbackHintText then
+        if not active then
+            controls.fallbackHintText:SetText("|cff8e8e9cDisabled — beacon hides whenever your pet's nameplate is unavailable.|r")
+        elseif not db.fallbackLocked then
+            controls.fallbackHintText:SetText("|cffd8c8ffUnlocked:|r Drag the mover on screen — Right-Click it or run |cffffffff/pb lock|r when done.")
+        else
+            controls.fallbackHintText:SetText("Used in instances or when pet nameplate is unavailable (0.3s open-world hold). Slash: /pb unlock, /pb lock, /pb resetpos.")
+        end
+    end
+end
+
 local function SyncDependentCheckboxLabels(enabled)
     local fontObj = enabled and "GameFontNormal" or "GameFontDisable"
     if controls.hidePetNameplateLabel then
@@ -1023,6 +1057,93 @@ local function SyncDependentCheckboxLabels(enabled)
     if controls.showIdleBadgeLabel then
         controls.showIdleBadgeLabel:SetFontObject(fontObj)
     end
+    if controls.fallbackEnabledLabel then
+        controls.fallbackEnabledLabel:SetFontObject(fontObj)
+    end
+    SyncFallbackControlsUI()
+end
+
+local function CreateStaticFallbackBar(parent)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetSize(575, 58)
+
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(bar)
+    bg:SetColorTexture(0.08, 0.08, 0.11, 0.85)
+    ApplyBorderTextures(bar, 0.30, 0.28, 0.38, 0.90)
+
+    local check = CreateFrame("CheckButton", nil, bar, "UICheckButtonTemplate")
+    check:SetSize(22, 22)
+    check:SetPoint("TOPLEFT", bar, "TOPLEFT", 8, -4)
+
+    local label = check:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("LEFT", check, "RIGHT", 5, 0)
+    label:SetText("Static Fallback (Instances / No Nameplate)")
+
+    check:SetScript("OnClick", function(self)
+        CloseDropdownMenu()
+        PB.SetSetting("fallbackEnabled", self:GetChecked())
+        SyncFallbackControlsUI()
+    end)
+
+    check:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Static Fallback Beacon", 1, 1, 1)
+        GameTooltip:AddLine(
+            "Displays the beacon at a configurable static screen position whenever your pet's nameplate is unavailable (instances, behind camera, beyond range, or Friendly Nameplates disabled). Holds the last open-world position for 0.3 seconds before fading to the static spot.",
+            0.85, 0.85, 0.90, true
+        )
+        GameTooltip:Show()
+    end)
+
+    check:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+
+    local resetBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    resetBtn:SetSize(100, 20)
+    resetBtn:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -8, -5)
+    resetBtn:SetText("Reset Position")
+    if resetBtn.GetFontString and resetBtn:GetFontString() then
+        resetBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
+    end
+    resetBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        PB.ResetFallbackPosition()
+    end)
+
+    local lockBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    lockBtn:SetSize(116, 20)
+    lockBtn:SetPoint("RIGHT", resetBtn, "LEFT", -6, 0)
+    lockBtn:SetText("Unlock Position")
+    if lockBtn.GetFontString and lockBtn:GetFontString() then
+        lockBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
+    end
+    lockBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        if PB.db then
+            PB.SetFallbackLocked(not PB.db.fallbackLocked)
+        end
+    end)
+
+    local hint = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 10, -29)
+    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -10, -29)
+    hint:SetJustifyH("LEFT")
+    hint:SetJustifyV("TOP")
+    hint:SetWordWrap(true)
+
+    controls.fallbackEnabled = check
+    controls.fallbackEnabledLabel = label
+    controls.fallbackLockButton = lockBtn
+    controls.fallbackResetButton = resetBtn
+    controls.fallbackHintText = hint
+    return bar
 end
 
 function PB.RefreshOptionsUI()
@@ -1045,6 +1166,9 @@ function PB.RefreshOptionsUI()
     controls.hidePetNameplate:SetChecked(db.hidePetNameplate)
     controls.showCCBadge:SetChecked(db.showCCBadge)
     controls.showIdleBadge:SetChecked(db.showIdleBadge)
+    if controls.fallbackEnabled then
+        controls.fallbackEnabled:SetChecked(db.fallbackEnabled)
+    end
     SyncDependentCheckboxLabels(db.enabled)
     controls.iconStyle.text:SetText(GetIconStyleLabel(db.iconStyle))
     controls.size.slider:SetValue(db.size)
@@ -1065,6 +1189,130 @@ function PB.RefreshOptionsUI()
     PB.RefreshPreview()
 end
 
+local function UpdateOptionsScrollLayout()
+    if not optionsScrollFrame or not optionsScrollChild or not optionsScrollBar then
+        return
+    end
+
+    local viewHeight = optionsScrollFrame:GetHeight() or 0
+    if viewHeight <= 0 then
+        return
+    end
+
+    local viewWidth = optionsScrollFrame:GetWidth() or OPTIONS_CONTENT_WIDTH
+    optionsScrollChild:SetWidth(math.max(OPTIONS_CONTENT_WIDTH, viewWidth))
+    optionsScrollChild:SetHeight(OPTIONS_CONTENT_HEIGHT)
+
+    local maxScroll = math.max(0, math.ceil(OPTIONS_CONTENT_HEIGHT - viewHeight))
+    isUpdatingScroll = true
+
+    if maxScroll <= 0 then
+        optionsScrollBar:SetMinMaxValues(0, 0)
+        optionsScrollBar:SetValue(0)
+        optionsScrollBar:Hide()
+        optionsScrollFrame:SetVerticalScroll(0)
+    else
+        local current = optionsScrollFrame:GetVerticalScroll() or 0
+        if current < 0 then
+            current = 0
+        elseif current > maxScroll then
+            current = maxScroll
+        end
+        optionsScrollBar:SetMinMaxValues(0, maxScroll)
+        optionsScrollBar:SetValue(current)
+        optionsScrollFrame:SetVerticalScroll(current)
+
+        if optionsScrollThumb then
+            local trackHeight = optionsScrollBar:GetHeight() or viewHeight
+            local thumbHeight = math.max(28, math.floor((trackHeight * (viewHeight / OPTIONS_CONTENT_HEIGHT)) + 0.5))
+            if thumbHeight > trackHeight then
+                thumbHeight = trackHeight
+            end
+            optionsScrollThumb:SetHeight(thumbHeight)
+        end
+        optionsScrollBar:Show()
+    end
+
+    isUpdatingScroll = false
+end
+
+local function CreateOptionsScrollContainer(panel)
+    local scrollFrame = CreateFrame("ScrollFrame", nil, panel)
+    scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
+    scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -18, 0)
+    scrollFrame:EnableMouseWheel(true)
+
+    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
+    scrollChild:SetSize(OPTIONS_CONTENT_WIDTH, OPTIONS_CONTENT_HEIGHT)
+    scrollFrame:SetScrollChild(scrollChild)
+
+    local scrollBar = CreateFrame("Slider", nil, panel)
+    scrollBar:SetOrientation("VERTICAL")
+    scrollBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -6)
+    scrollBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -4, 6)
+    scrollBar:SetWidth(10)
+    scrollBar:SetMinMaxValues(0, 0)
+    scrollBar:SetValue(0)
+    scrollBar:SetValueStep(1)
+    scrollBar:SetObeyStepOnDrag(false)
+    scrollBar:EnableMouseWheel(true)
+    scrollBar:Hide()
+
+    local trackBg = scrollBar:CreateTexture(nil, "BACKGROUND")
+    trackBg:SetAllPoints(scrollBar)
+    trackBg:SetColorTexture(0.06, 0.06, 0.09, 0.85)
+    ApplyBorderTextures(scrollBar, 0.30, 0.28, 0.38, 0.80)
+
+    local thumb = scrollBar:CreateTexture(nil, "OVERLAY")
+    thumb:SetColorTexture(0.55, 0.38, 0.78, 0.85)
+    thumb:SetSize(8, 48)
+    scrollBar:SetThumbTexture(thumb)
+
+    scrollBar:SetScript("OnEnter", function()
+        thumb:SetColorTexture(0.72, 0.50, 0.96, 0.95)
+    end)
+
+    scrollBar:SetScript("OnLeave", function()
+        thumb:SetColorTexture(0.55, 0.38, 0.78, 0.85)
+    end)
+
+    scrollBar:SetScript("OnValueChanged", function(_, value)
+        if isUpdatingScroll then
+            return
+        end
+        CloseDropdownMenu()
+        scrollFrame:SetVerticalScroll(value)
+    end)
+
+    local function OnScrollWheel(_, delta)
+        if not scrollBar:IsShown() then
+            return
+        end
+        local minVal, maxVal = scrollBar:GetMinMaxValues()
+        if maxVal <= minVal then
+            return
+        end
+        local nextVal = (scrollBar:GetValue() or 0) - (delta * OPTIONS_SCROLL_STEP)
+        if nextVal < minVal then
+            nextVal = minVal
+        elseif nextVal > maxVal then
+            nextVal = maxVal
+        end
+        scrollBar:SetValue(nextVal)
+    end
+
+    scrollFrame:SetScript("OnMouseWheel", OnScrollWheel)
+    scrollBar:SetScript("OnMouseWheel", OnScrollWheel)
+    scrollFrame:SetScript("OnSizeChanged", UpdateOptionsScrollLayout)
+    scrollChild:SetScript("OnMouseDown", CloseDropdownMenu)
+
+    optionsScrollFrame = scrollFrame
+    optionsScrollChild = scrollChild
+    optionsScrollBar = scrollBar
+    optionsScrollThumb = thumb
+    return scrollChild
+end
+
 function PB.InitOptions()
     if optionsPanel then
         return optionsPanel
@@ -1075,16 +1323,18 @@ function PB.InitOptions()
     local panel = CreateFrame("Frame", "PetBeaconOptionsPanel")
     panel.name = "PetBeacon"
 
-    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -12)
+    local content = CreateOptionsScrollContainer(panel)
+
+    local title = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", content, "TOPLEFT", 16, -12)
     title:SetText("PetBeacon")
 
-    local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    local subtitle = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
-    subtitle:SetText("Circular world-space tracking beacon above your active Warlock or Hunter pet.")
+    subtitle:SetText("Circular world-space & static fallback tracking beacon for your active Warlock or Hunter pet.")
 
     -- Friendly Nameplates status banner
-    local statusBox = CreateFrame("Frame", nil, panel)
+    local statusBox = CreateFrame("Frame", nil, content)
     statusBox:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 0, -8)
     statusBox:SetSize(575, 32)
 
@@ -1100,12 +1350,12 @@ function PB.InitOptions()
     statusText:SetWordWrap(true)
 
     -- Account-wide Profile bar
-    local profileBar = CreateProfileBar(panel)
-    profileBar:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", 0, -7)
+    local profileBar = CreateProfileBar(content, panel)
+    profileBar:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", 0, -6)
     controls.profileBar = profileBar
 
     -- Enable PetBeacon checkbox
-    local enableCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    local enableCheck = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     enableCheck:SetSize(24, 24)
     enableCheck:SetPoint("TOPLEFT", profileBar, "BOTTOMLEFT", -2, -8)
     local enableLabel = enableCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1120,7 +1370,7 @@ function PB.InitOptions()
     controls.enabled = enableCheck
 
     -- Hide Own Pet Nameplate checkbox
-    local hidePlateCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    local hidePlateCheck = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     hidePlateCheck:SetSize(24, 24)
     hidePlateCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 0, 0)
     local hidePlateLabel = hidePlateCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1151,7 +1401,7 @@ function PB.InitOptions()
     controls.hidePetNameplateLabel = hidePlateLabel
 
     -- Show CC Badge checkbox
-    local ccBadgeCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    local ccBadgeCheck = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     ccBadgeCheck:SetSize(24, 24)
     ccBadgeCheck:SetPoint("TOPLEFT", hidePlateCheck, "BOTTOMLEFT", 0, 0)
     local ccBadgeLabel = ccBadgeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1182,7 +1432,7 @@ function PB.InitOptions()
     controls.showCCBadgeLabel = ccBadgeLabel
 
     -- Show Idle in Combat Badge checkbox
-    local idleBadgeCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    local idleBadgeCheck = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     idleBadgeCheck:SetSize(24, 24)
     idleBadgeCheck:SetPoint("TOPLEFT", ccBadgeCheck, "BOTTOMLEFT", 0, 0)
     local idleBadgeLabel = idleBadgeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1213,14 +1463,14 @@ function PB.InitOptions()
     controls.showIdleBadgeLabel = idleBadgeLabel
 
     -- Icon Style dropdown
-    local iconStyleDrop = CreateCustomDropdown(panel, "Icon Style", function(value)
+    local iconStyleDrop = CreateCustomDropdown(content, "Icon Style", function(value)
         PB.SetSetting("iconStyle", value)
-    end)
-    iconStyleDrop:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 2, -5)
+    end, panel)
+    iconStyleDrop:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 2, -6)
     controls.iconStyle = iconStyleDrop
 
     -- Beacon Size slider
-    local sizeSlider = CreateCustomSlider(panel, "Beacon Size", PB.LIMITS.size, function(v)
+    local sizeSlider = CreateCustomSlider(content, "Beacon Size", PB.LIMITS.size, function(v)
         return string.format("%d px", v)
     end, function(v)
         PB.SetSetting("size", v)
@@ -1229,7 +1479,7 @@ function PB.InitOptions()
     controls.size = sizeSlider
 
     -- Vertical Offset (Y) slider
-    local offsetYSlider = CreateCustomSlider(panel, "Vertical Offset (Y)", PB.LIMITS.offsetY, function(v)
+    local offsetYSlider = CreateCustomSlider(content, "Vertical Offset (Y)", PB.LIMITS.offsetY, function(v)
         return string.format("%d px", v)
     end, function(v)
         PB.SetSetting("offsetY", v)
@@ -1238,7 +1488,7 @@ function PB.InitOptions()
     controls.offsetY = offsetYSlider
 
     -- Horizontal Offset (X) slider
-    local offsetXSlider = CreateCustomSlider(panel, "Horizontal Offset (X)", PB.LIMITS.offsetX, function(v)
+    local offsetXSlider = CreateCustomSlider(content, "Horizontal Offset (X)", PB.LIMITS.offsetX, function(v)
         return string.format("%d px", v)
     end, function(v)
         PB.SetSetting("offsetX", v)
@@ -1247,7 +1497,7 @@ function PB.InitOptions()
     controls.offsetX = offsetXSlider
 
     -- Normal Opacity slider
-    local opacitySlider = CreateCustomSlider(panel, "Normal Opacity", PB.LIMITS.opacity, function(v)
+    local opacitySlider = CreateCustomSlider(content, "Normal Opacity", PB.LIMITS.opacity, function(v)
         return string.format("%d%%", v)
     end, function(v)
         PB.SetSetting("opacity", v)
@@ -1256,7 +1506,7 @@ function PB.InitOptions()
     controls.opacity = opacitySlider
 
     -- Low Health Alert slider
-    local lowHealthSlider = CreateCustomSlider(panel, "Low Health Alert", PB.LIMITS.lowHealthThreshold, function(v)
+    local lowHealthSlider = CreateCustomSlider(content, "Low Health Alert", PB.LIMITS.lowHealthThreshold, function(v)
         if v <= 0 then
             return "Off (0%)"
         end
@@ -1268,11 +1518,11 @@ function PB.InitOptions()
     controls.lowHealth = lowHealthSlider
 
     -- Embedded Live Preview stage (right column)
-    previewStage = CreatePreviewStage(panel)
+    previewStage = CreatePreviewStage(content)
     previewStage:SetPoint("TOPRIGHT", profileBar, "BOTTOMRIGHT", 0, -8)
 
     -- Preview toggle & state cycle buttons right below the preview stage
-    local previewBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local previewBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     previewBtn:SetSize(130, 22)
     previewBtn:SetPoint("TOPLEFT", previewStage, "BOTTOMLEFT", 0, -6)
     previewBtn:SetText("Preview: Off")
@@ -1286,7 +1536,7 @@ function PB.InitOptions()
     end)
     controls.previewButton = previewBtn
 
-    local cycleBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local cycleBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     cycleBtn:SetSize(99, 22)
     cycleBtn:SetPoint("TOPRIGHT", previewStage, "BOTTOMRIGHT", 0, -6)
     cycleBtn:SetText("Cycle State")
@@ -1303,11 +1553,11 @@ function PB.InitOptions()
     controls.cyclePreviewButton = cycleBtn
 
     -- Interactive Ring Colors (Priority Order) & Reset Colors button
-    local ringHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local ringHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     ringHeader:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -8)
     ringHeader:SetText("|cffd8c8ffRing Colors (Priority):|r")
 
-    local resetColorsBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local resetColorsBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     resetColorsBtn:SetSize(84, 18)
     resetColorsBtn:SetPoint("TOPRIGHT", cycleBtn, "BOTTOMRIGHT", 0, -5)
     resetColorsBtn:SetText("Reset Colors")
@@ -1323,28 +1573,33 @@ function PB.InitOptions()
     local ringDefs = BuildRingSwatchDefs()
     local prevAnchor = ringHeader
     for i = 1, #ringDefs do
-        local row = CreateColorSwatchRow(panel, ringDefs[i])
+        local row = CreateColorSwatchRow(content, ringDefs[i])
         row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -4 or -1)
         prevAnchor = row
     end
 
-    local oorNote = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local oorNote = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     oorNote:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", 2, -3)
     oorNote:SetWidth(232)
     oorNote:SetJustifyH("LEFT")
     oorNote:SetText("Static rings dim to 55% (OoR) or 45% (Mounted).")
 
-    local badgeHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local badgeHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     badgeHeader:SetPoint("TOPLEFT", oorNote, "BOTTOMLEFT", 0, -6)
     badgeHeader:SetText("|cffd8c8ffCorner Badges (Top-Right):|r")
 
     local badgeDefs = BuildBadgeSwatchDefs()
     prevAnchor = badgeHeader
     for i = 1, #badgeDefs do
-        local row = CreateColorSwatchRow(panel, badgeDefs[i])
+        local row = CreateColorSwatchRow(content, badgeDefs[i])
         row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -3 or -1)
         prevAnchor = row
     end
+
+    -- Static Fallback section bar across bottom
+    local fallbackBar = CreateStaticFallbackBar(content)
+    fallbackBar:SetPoint("TOPLEFT", profileBar, "BOTTOMLEFT", 0, -463)
+    controls.fallbackBar = fallbackBar
 
     -- Modern Settings API & legacy InterfaceOptions callbacks
     panel.OnDefault = function()
@@ -1355,13 +1610,19 @@ function PB.InitOptions()
 
     panel.OnRefresh = function()
         PB.RefreshOptionsUI()
+        UpdateOptionsScrollLayout()
     end
     panel.refresh = panel.OnRefresh
 
     panel:SetScript("OnMouseDown", CloseDropdownMenu)
+    panel:SetScript("OnSizeChanged", UpdateOptionsScrollLayout)
 
     panel:SetScript("OnShow", function()
         PB.RefreshOptionsUI()
+        UpdateOptionsScrollLayout()
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0, UpdateOptionsScrollLayout)
+        end
     end)
 
     panel:SetScript("OnHide", function()
@@ -1370,6 +1631,9 @@ function PB.InitOptions()
         if PB.previewEnabled then
             PB.previewEnabled = false
             PB.RefreshPreview()
+        end
+        if optionsScrollBar then
+            optionsScrollBar:SetValue(0)
         end
     end)
 

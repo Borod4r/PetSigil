@@ -107,6 +107,21 @@ local function NormalizeIconStyle(style)
     return PB.DEFAULTS.iconStyle
 end
 
+local function ClampFallbackCoord(value, fallback)
+    local n = tonumber(value)
+    if not n then
+        return fallback
+    end
+    n = math.floor(n + 0.5)
+    local limit = PB.FALLBACK_POS_LIMIT or 4000
+    if n < -limit then
+        n = -limit
+    elseif n > limit then
+        n = limit
+    end
+    return n
+end
+
 local function SanitizeProfile(raw, treatLegacyWarlockDefaultAsAuto)
     local src = (type(raw) == "table") and raw or {}
     local profile = {}
@@ -131,6 +146,18 @@ local function SanitizeProfile(raw, treatLegacyWarlockDefaultAsAuto)
     else
         profile.showIdleBadge = PB.DEFAULTS.showIdleBadge
     end
+    if type(src.fallbackEnabled) == "boolean" then
+        profile.fallbackEnabled = src.fallbackEnabled
+    else
+        profile.fallbackEnabled = PB.DEFAULTS.fallbackEnabled
+    end
+    if type(src.fallbackLocked) == "boolean" then
+        profile.fallbackLocked = src.fallbackLocked
+    else
+        profile.fallbackLocked = PB.DEFAULTS.fallbackLocked
+    end
+    profile.fallbackX = ClampFallbackCoord(src.fallbackX, PB.DEFAULTS.fallbackX)
+    profile.fallbackY = ClampFallbackCoord(src.fallbackY, PB.DEFAULTS.fallbackY)
 
     profile.iconStyle = NormalizeIconStyle(src.iconStyle)
     profile.size = PB.ClampStep(src.size, PB.LIMITS.size, PB.DEFAULTS.size)
@@ -178,6 +205,9 @@ end
 local function NotifyProfileChanged(forceLayout)
     if PB.RefreshBeacon then
         PB.RefreshBeacon(forceLayout)
+    end
+    if PB.SyncFallbackMover then
+        PB.SyncFallbackMover()
     end
     if PB.SyncTickerState then
         PB.SyncTickerState()
@@ -512,6 +542,71 @@ function PB.ResetDefaults()
     NotifyProfileChanged(true)
 end
 
+function PB.SetFallbackPosition(x, y)
+    if not PB.db then
+        PB.InitDB()
+    end
+    local nx = ClampFallbackCoord(x, PB.DEFAULTS.fallbackX)
+    local ny = ClampFallbackCoord(y, PB.DEFAULTS.fallbackY)
+    if PB.db.fallbackX == nx and PB.db.fallbackY == ny then
+        if PB.SyncFallbackMover then
+            PB.SyncFallbackMover()
+        end
+        return
+    end
+    PB.db.fallbackX = nx
+    PB.db.fallbackY = ny
+
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(true)
+    end
+    if PB.SyncFallbackMover then
+        PB.SyncFallbackMover()
+    end
+end
+
+function PB.SetFallbackLocked(locked)
+    if not PB.db then
+        PB.InitDB()
+    end
+    local val = not not locked
+    if PB.db.fallbackLocked == val then
+        if PB.SyncFallbackMover then
+            PB.SyncFallbackMover()
+        end
+        return
+    end
+    PB.db.fallbackLocked = val
+
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(true)
+    end
+    if PB.SyncFallbackMover then
+        PB.SyncFallbackMover()
+    end
+    if PB.RefreshOptionsUI then
+        PB.RefreshOptionsUI()
+    end
+end
+
+function PB.ResetFallbackPosition()
+    if not PB.db then
+        PB.InitDB()
+    end
+    PB.db.fallbackX = PB.DEFAULTS.fallbackX
+    PB.db.fallbackY = PB.DEFAULTS.fallbackY
+
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(true)
+    end
+    if PB.SyncFallbackMover then
+        PB.SyncFallbackMover()
+    end
+    if PB.RefreshOptionsUI then
+        PB.RefreshOptionsUI()
+    end
+end
+
 function PB.SetSetting(key, value)
     if not PB.db then
         PB.InitDB()
@@ -520,7 +615,10 @@ function PB.SetSetting(key, value)
         value = PB.ClampStep(value, PB.LIMITS[key], PB.DEFAULTS[key])
     elseif key == "iconStyle" then
         value = NormalizeIconStyle(value)
-    elseif key == "enabled" or key == "hidePetNameplate" or key == "showCCBadge" or key == "showIdleBadge" then
+    elseif key == "fallbackX" or key == "fallbackY" then
+        value = ClampFallbackCoord(value, PB.DEFAULTS[key])
+    elseif key == "enabled" or key == "hidePetNameplate" or key == "showCCBadge"
+        or key == "showIdleBadge" or key == "fallbackEnabled" or key == "fallbackLocked" then
         value = not not value
     end
 
@@ -531,6 +629,9 @@ function PB.SetSetting(key, value)
 
     if PB.RefreshBeacon then
         PB.RefreshBeacon(true)
+    end
+    if PB.SyncFallbackMover then
+        PB.SyncFallbackMover()
     end
     if PB.SyncTickerState then
         PB.SyncTickerState()
