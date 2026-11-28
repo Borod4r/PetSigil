@@ -1,4 +1,4 @@
--- PetBeacon: Warlock class gate, event dispatch, range ticker, and /pb slash commands
+-- PetBeacon: Class gate (Warlock & Hunter), event dispatch, range ticker, and /pb slash commands
 local _, PB = ...
 
 local TICK_INTERVAL = 0.15
@@ -14,7 +14,7 @@ local function StopTicker()
 end
 
 local function SyncTickerState()
-    if PB.isWarlock and PB.db and PB.db.enabled and PB.HasActivePet() then
+    if PB.isSupportedClass and PB.db and PB.db.enabled and PB.HasActivePet() then
         if not pollTicker then
             pollTicker = C_Timer.NewTicker(TICK_INTERVAL, function()
                 PB.RefreshBeacon(false)
@@ -50,7 +50,7 @@ local function RegisterOptionalEvent(eventName)
     pcall(eventFrame.RegisterEvent, eventFrame, eventName)
 end
 
-local function RegisterWarlockEvents()
+local function RegisterPetEvents()
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:RegisterEvent("UNIT_PET")
     eventFrame:RegisterEvent("UNIT_HEALTH")
@@ -74,11 +74,12 @@ end
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_LOGIN" then
-        PB.isWarlock = PB.IsPlayerWarlock()
+        PB.playerClass = PB.GetPlayerClass()
+        PB.isSupportedClass = PB.IsSupportedClass()
         RegisterSlashCommands()
 
-        -- Stay completely dormant on non-Warlock characters
-        if not PB.isWarlock then
+        -- Stay completely dormant on unsupported classes
+        if not PB.isSupportedClass then
             eventFrame:UnregisterAllEvents()
             return
         end
@@ -87,7 +88,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         PB.DetectEllesmereUI()
         PB.InstallNamePlateDriverHooks()
         PB.InitOptions()
-        RegisterWarlockEvents()
+        RegisterPetEvents()
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
@@ -95,7 +96,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         return
     end
 
-    if not PB.isWarlock then
+    if not PB.isSupportedClass then
         return
     end
 

@@ -1,10 +1,11 @@
--- PetBeacon: SavedVariables, defaults, demon icon detection, status evaluation, and nameplate CVar checks
+-- PetBeacon: Constants, class configuration, pet icon detection, status evaluation, and nameplate CVar checks
 local addonName, PB = ...
 
 PB.ADDON_NAME = addonName
 PB.PREFIX = "|cffb266ffPetBeacon|r"
 
-PB.ICON_STYLE_DEMON = "demon"
+PB.ICON_STYLE_PET = "pet"
+PB.ICON_STYLE_DEMON = "demon" -- Legacy saved value alias migrated to PB.ICON_STYLE_PET
 PB.ICON_STYLE_STATIC = "static"
 
 PB.DEFAULTS = {
@@ -12,7 +13,7 @@ PB.DEFAULTS = {
     hidePetNameplate = true,
     showCCBadge = true,
     showIdleBadge = true,
-    iconStyle = PB.ICON_STYLE_DEMON,
+    iconStyle = PB.ICON_STYLE_PET,
     size = 34,
     offsetY = 12,
     offsetX = 0,
@@ -41,11 +42,14 @@ PB.BADGES = {
     IDLE = "IDLE",
 }
 
+PB.WARLOCK_DEFAULT_NORMAL_COLOR = { r = 0.68, g = 0.36, b = 0.98 }
+PB.HUNTER_DEFAULT_NORMAL_COLOR = { r = 0.67, g = 0.83, b = 0.45 }
+
 PB.RING_COLORS = {
     LOW_HEALTH = { r = 1.00, g = 0.62, b = 0.08 },
     ATTACKING = { r = 1.00, g = 0.20, b = 0.20 },
     PASSIVE = { r = 0.62, g = 0.65, b = 0.70 },
-    NORMAL = { r = 0.68, g = 0.36, b = 0.98 },
+    NORMAL = PB.WARLOCK_DEFAULT_NORMAL_COLOR,
 }
 
 PB.BADGE_COLORS = {
@@ -68,9 +72,17 @@ local BADGE_INK_LIGHT = { r = 1.00, g = 1.00, b = 1.00 }
 PB.OUT_OF_RANGE_ALPHA = 0.55
 PB.IDLE_GRACE_SECONDS = 2.0
 
+PB.SUPPORTED_CLASSES = {
+    WARLOCK = true,
+    HUNTER = true,
+}
+
 -- Mutable runtime state shared across modules
 PB.db = nil
-PB.isWarlock = false
+PB.activeProfileName = nil
+PB.characterKey = nil
+PB.playerClass = nil
+PB.isSupportedClass = false
 PB.petPlate = nil
 PB.petPlateUnit = nil
 PB.petPlateForbidden = false
@@ -83,9 +95,40 @@ PB.ellesmereNameplatesLoaded = false
 local CIRCLE_MASK_PATH = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 local CLASS_CREST_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 local ICON_CROP_DEFAULT = { 0.08, 0.92, 0.08, 0.92 }
-local ICON_CROP_WARLOCK_CREST = { 0.755, 0.975, 0.265, 0.485 }
+local HUNTER_FALLBACK_ICON = { spellID = 883, fallback = "Interface\\Icons\\Ability_Hunter_BeastCall" }
 
 PB.CIRCLE_MASK_PATH = CIRCLE_MASK_PATH
+
+local CLASS_CONFIG = {
+    WARLOCK = {
+        className = "Warlock",
+        petNoun = "demon",
+        activePetLabel = "Active Demon",
+        normalColor = PB.WARLOCK_DEFAULT_NORMAL_COLOR,
+        staticIconFallbackCoords = { 0.755, 0.975, 0.265, 0.485 },
+        -- Combat-safe friendly Warlock range check spells (ordered closest to ~28 yd first)
+        combatRangeSpells = {
+            5697,  -- Unending Breath (30 yd)
+            132,   -- Detect Lesser Invisibility (30 yd)
+            2970,  -- Detect Invisibility (30 yd)
+            11743, -- Detect Greater Invisibility (30 yd)
+            755,   -- Health Funnel (20-45 yd)
+        },
+        supportsPhaseShift = true,
+    },
+    HUNTER = {
+        className = "Hunter",
+        petNoun = "pet",
+        activePetLabel = "Active Pet",
+        normalColor = PB.HUNTER_DEFAULT_NORMAL_COLOR,
+        staticIconFallbackCoords = { 0.015, 0.235, 0.265, 0.485 },
+        -- Combat-safe friendly Hunter pet range check spells (falls back to UnitInRange)
+        combatRangeSpells = {
+            136,   -- Mend Pet
+        },
+        supportsPhaseShift = false,
+    },
+}
 
 local DEMON_ICONS = {
     imp = { spellID = 688, fallback = "Interface\\Icons\\Spell_Shadow_SummonImp" },
@@ -119,15 +162,6 @@ local PET_SIGNATURE_SPELLS = {
     felguard = { 30213, 33698, 30151, 32850 },    -- Cleave, Anguish, Intercept, Demonic Frenzy
     infernal = { 19483, 20153 },                  -- Immolation
     doomguard = { 24375, 20812, 4629, 17201 },    -- War Stomp, Cripple, Rain of Fire, Dispel Magic
-}
-
--- Combat-safe friendly Warlock range check spells (ordered closest to ~28 yd first)
-local COMBAT_RANGE_SPELLS = {
-    5697,  -- Unending Breath (30 yd)
-    132,   -- Detect Lesser Invisibility (30 yd)
-    2970,  -- Detect Invisibility (30 yd)
-    11743, -- Detect Greater Invisibility (30 yd)
-    755,   -- Health Funnel (20-45 yd)
 }
 
 local PHASE_SHIFT_SPELL_ID = 4511
@@ -299,28 +333,12 @@ local function CopyColor(src)
     return { r = src.r, g = src.g, b = src.b }
 end
 
-local function SanitizeColorMap(savedMap, defaultsMap)
-    if type(savedMap) ~= "table" then
-        savedMap = {}
-    end
-    local clean = {}
-    for key, def in pairs(defaultsMap) do
-        local entry = savedMap[key]
-        if type(entry) == "table" then
-            clean[key] = {
-                r = ClampChannel(entry.r, def.r),
-                g = ClampChannel(entry.g, def.g),
-                b = ClampChannel(entry.b, def.b),
-            }
-        else
-            clean[key] = CopyColor(def)
-        end
-    end
-    return clean
-end
+PB.ClampStep = ClampStep
+PB.ClampChannel = ClampChannel
+PB.CopyColor = CopyColor
 
 function PB.FormatColorHex(color)
-    local c = color or PB.RING_COLORS.NORMAL
+    local c = color or PB.GetClassNormalColor()
     local r = math.floor(ClampChannel(c.r, 1) * 255 + 0.5)
     local g = math.floor(ClampChannel(c.g, 1) * 255 + 0.5)
     local b = math.floor(ClampChannel(c.b, 1) * 255 + 0.5)
@@ -328,27 +346,11 @@ function PB.FormatColorHex(color)
 end
 
 function PB.FormatColorCode(color)
-    local c = color or PB.RING_COLORS.NORMAL
+    local c = color or PB.GetClassNormalColor()
     local r = math.floor(ClampChannel(c.r, 1) * 255 + 0.5)
     local g = math.floor(ClampChannel(c.g, 1) * 255 + 0.5)
     local b = math.floor(ClampChannel(c.b, 1) * 255 + 0.5)
     return string.format("#%02X%02X%02X", r, g, b)
-end
-
-function PB.GetRingColor(stateKey)
-    local saved = PB.db and PB.db.ringColors and PB.db.ringColors[stateKey]
-    if saved then
-        return saved
-    end
-    return PB.RING_COLORS[stateKey] or PB.RING_COLORS.NORMAL
-end
-
-function PB.GetBadgeColor(badgeKey)
-    local saved = PB.db and PB.db.badgeColors and PB.db.badgeColors[badgeKey]
-    if saved then
-        return saved
-    end
-    return PB.BADGE_COLORS[badgeKey]
 end
 
 function PB.GetBadgeIconPath(badgeKey)
@@ -376,145 +378,24 @@ function PB.GetBadgeIconColor(fillColor)
     return BADGE_INK_LIGHT
 end
 
-function PB.IsPlayerWarlock()
+function PB.GetPlayerClass()
     local _, classFile = UnitClass("player")
-    return classFile == "WARLOCK"
+    return classFile
 end
 
-function PB.InitDB()
-    if type(PetBeaconDB) ~= "table" then
-        PetBeaconDB = {}
-    end
-
-    local db = PetBeaconDB
-    if type(db.enabled) ~= "boolean" then
-        db.enabled = PB.DEFAULTS.enabled
-    end
-    if type(db.hidePetNameplate) ~= "boolean" then
-        db.hidePetNameplate = PB.DEFAULTS.hidePetNameplate
-    end
-    if type(db.showCCBadge) ~= "boolean" then
-        db.showCCBadge = PB.DEFAULTS.showCCBadge
-    end
-    if type(db.showIdleBadge) ~= "boolean" then
-        db.showIdleBadge = PB.DEFAULTS.showIdleBadge
-    end
-    if db.iconStyle ~= PB.ICON_STYLE_DEMON and db.iconStyle ~= PB.ICON_STYLE_STATIC then
-        db.iconStyle = PB.DEFAULTS.iconStyle
-    end
-    db.size = ClampStep(db.size, PB.LIMITS.size, PB.DEFAULTS.size)
-    db.offsetY = ClampStep(db.offsetY, PB.LIMITS.offsetY, PB.DEFAULTS.offsetY)
-    db.offsetX = ClampStep(db.offsetX, PB.LIMITS.offsetX, PB.DEFAULTS.offsetX)
-    db.opacity = ClampStep(db.opacity, PB.LIMITS.opacity, PB.DEFAULTS.opacity)
-    db.lowHealthThreshold = ClampStep(db.lowHealthThreshold, PB.LIMITS.lowHealthThreshold, PB.DEFAULTS.lowHealthThreshold)
-    db.ringColors = SanitizeColorMap(db.ringColors, PB.RING_COLORS)
-    db.badgeColors = SanitizeColorMap(db.badgeColors, PB.BADGE_COLORS)
-
-    PB.db = db
-    return db
+function PB.IsSupportedClass(classFile)
+    local cls = classFile or PB.playerClass or PB.GetPlayerClass()
+    return cls ~= nil and PB.SUPPORTED_CLASSES[cls] == true
 end
 
-function PB.ResetColors()
-    if not PB.db then
-        PB.InitDB()
-    end
-    PB.db.ringColors = SanitizeColorMap(nil, PB.RING_COLORS)
-    PB.db.badgeColors = SanitizeColorMap(nil, PB.BADGE_COLORS)
-    if PB.RefreshBeacon then
-        PB.RefreshBeacon(false)
-    end
-    if PB.RefreshColorSwatches then
-        PB.RefreshColorSwatches()
-    end
-    if PB.RefreshPreview then
-        PB.RefreshPreview()
-    end
+function PB.GetClassConfig(classFile)
+    local cls = classFile or PB.playerClass or PB.GetPlayerClass()
+    return CLASS_CONFIG[cls] or CLASS_CONFIG.WARLOCK
 end
 
-function PB.SetColor(group, key, r, g, b)
-    if not PB.db then
-        PB.InitDB()
-    end
-
-    local defaultsMap = (group == "ring") and PB.RING_COLORS or PB.BADGE_COLORS
-    local def = defaultsMap and defaultsMap[key]
-    if not def then
-        return
-    end
-
-    local targetMap = (group == "ring") and PB.db.ringColors or PB.db.badgeColors
-    local nr = ClampChannel(r, def.r)
-    local ng = ClampChannel(g, def.g)
-    local nb = ClampChannel(b, def.b)
-    local cur = targetMap[key]
-    if cur and cur.r == nr and cur.g == ng and cur.b == nb then
-        return
-    end
-
-    targetMap[key] = { r = nr, g = ng, b = nb }
-
-    if PB.RefreshBeacon then
-        PB.RefreshBeacon(false)
-    end
-    if PB.RefreshColorSwatches then
-        PB.RefreshColorSwatches()
-    end
-    if PB.RefreshPreview then
-        PB.RefreshPreview()
-    end
-end
-
-function PB.ResetDefaults()
-    if not PB.db then
-        PB.InitDB()
-    end
-    for k, v in pairs(PB.DEFAULTS) do
-        PB.db[k] = v
-    end
-    PB.db.ringColors = SanitizeColorMap(nil, PB.RING_COLORS)
-    PB.db.badgeColors = SanitizeColorMap(nil, PB.BADGE_COLORS)
-    if PB.RefreshBeacon then
-        PB.RefreshBeacon(true)
-    end
-    if PB.SyncTickerState then
-        PB.SyncTickerState()
-    end
-    if PB.RefreshOptionsUI then
-        PB.RefreshOptionsUI()
-    end
-end
-
-function PB.SetSetting(key, value)
-    if not PB.db then
-        PB.InitDB()
-    end
-    if PB.LIMITS[key] then
-        value = ClampStep(value, PB.LIMITS[key], PB.DEFAULTS[key])
-    elseif key == "iconStyle" then
-        if value ~= PB.ICON_STYLE_DEMON and value ~= PB.ICON_STYLE_STATIC then
-            value = PB.DEFAULTS.iconStyle
-        end
-    elseif key == "enabled" or key == "hidePetNameplate" or key == "showCCBadge" or key == "showIdleBadge" then
-        value = not not value
-    end
-
-    if PB.db[key] == value then
-        return
-    end
-    PB.db[key] = value
-
-    if PB.RefreshBeacon then
-        PB.RefreshBeacon(true)
-    end
-    if PB.SyncTickerState then
-        PB.SyncTickerState()
-    end
-    if PB.RefreshStatusNote then
-        PB.RefreshStatusNote()
-    end
-    if PB.RefreshPreview then
-        PB.RefreshPreview()
-    end
+function PB.GetClassNormalColor(classFile)
+    local cfg = PB.GetClassConfig(classFile)
+    return cfg.normalColor or PB.WARLOCK_DEFAULT_NORMAL_COLOR
 end
 
 function PB.HasActivePet()
@@ -564,9 +445,12 @@ function PB.DetectActiveDemonKey()
 end
 
 function PB.GetBeaconIconInfo(forPreview)
-    local style = PB.db and PB.db.iconStyle or PB.ICON_STYLE_DEMON
+    local style = PB.db and PB.db.iconStyle or PB.ICON_STYLE_PET
+    local classFile = PB.playerClass or PB.GetPlayerClass() or "WARLOCK"
+    local cfg = PB.GetClassConfig(classFile)
+
     if style == PB.ICON_STYLE_STATIC then
-        local coords = (CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS["WARLOCK"])
+        local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
         if coords then
             local padX = (coords[2] - coords[1]) * 0.06
             local padY = (coords[4] - coords[3]) * 0.06
@@ -577,11 +461,22 @@ function PB.GetBeaconIconInfo(forPreview)
                 coords[4] - padY,
             }
         end
-        return CLASS_CREST_TEXTURE, ICON_CROP_WARLOCK_CREST
+        return CLASS_CREST_TEXTURE, cfg.staticIconFallbackCoords
     end
 
     local exists = UnitExists("pet")
     local hasPet = IsSafeValue(exists) and exists
+
+    if classFile == "HUNTER" then
+        if hasPet and GetPetIcon then
+            local ok, petIcon = pcall(GetPetIcon)
+            if ok and IsSafeValue(petIcon) and petIcon and petIcon ~= "" then
+                return petIcon, ICON_CROP_DEFAULT
+            end
+        end
+        return GetSpellTextureSafe(HUNTER_FALLBACK_ICON.spellID, HUNTER_FALLBACK_ICON.fallback), ICON_CROP_DEFAULT
+    end
+
     local demonKey = (forPreview and not hasPet) and "imp" or PB.DetectActiveDemonKey()
     local info = DEMON_ICONS[demonKey] or DEMON_ICONS.enslaved
     return GetSpellTextureSafe(info.spellID, info.fallback), ICON_CROP_DEFAULT
@@ -688,18 +583,21 @@ function PB.IsPetOutOfRange()
         end
     end
 
-    -- In combat (or if CheckInteractDistance returned nil): use known friendly Warlock spell range
-    for i = 1, #COMBAT_RANGE_SPELLS do
-        local spellID = COMBAT_RANGE_SPELLS[i]
-        if IsSpellKnownSafe(spellID) then
-            local inRange = IsSpellInRangeOfPet(spellID)
-            if inRange ~= nil then
-                return not inRange
+    -- In combat (or if CheckInteractDistance returned nil): use known friendly class spell range
+    local rangeSpells = PB.GetClassConfig().combatRangeSpells
+    if rangeSpells then
+        for i = 1, #rangeSpells do
+            local spellID = rangeSpells[i]
+            if IsSpellKnownSafe(spellID) then
+                local inRange = IsSpellInRangeOfPet(spellID)
+                if inRange ~= nil then
+                    return not inRange
+                end
             end
         end
     end
 
-    -- Final fallback for low-level Warlocks without friendly buff spells yet
+    -- Final fallback when no friendly pet spell is known yet
     if UnitInRange then
         local ok, inRange, checkedRange = pcall(UnitInRange, "pet")
         if ok and IsSafeValue(checkedRange) and IsSafeValue(inRange) and checkedRange then
@@ -848,6 +746,10 @@ function PB.EvaluatePetState()
 end
 
 function PB.IsPetPhaseShifted()
+    if not PB.GetClassConfig().supportsPhaseShift then
+        return false
+    end
+
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
         return false
@@ -1133,5 +1035,6 @@ function PB.GetFriendlyNameplateStatus()
     if hidePet then
         return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Own pet nameplate hidden; showing PetBeacon only."
     end
-    return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Beacon will appear above your summoned demon."
+    local petNoun = PB.GetClassConfig().petNoun or "pet"
+    return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Beacon will appear above your active " .. petNoun .. "."
 end

@@ -11,13 +11,11 @@ local previewPlaceholder = nil
 local previewStateText = nil
 local statusText = nil
 local dropdownMenu = nil
+local profileDropdownMenu = nil
+local profileMenuButtons = {}
+local popupsRegistered = false
 local isRefreshingUI = false
 local previewModeIndex = 1
-
-local ICON_STYLE_OPTIONS = {
-    { value = PB.ICON_STYLE_DEMON, label = "Active Demon" },
-    { value = PB.ICON_STYLE_STATIC, label = "Static Marker" },
-}
 
 local PREVIEW_MODES = {
     { key = "LIVE", label = "Live" },
@@ -31,53 +29,74 @@ local PREVIEW_MODES = {
     { key = "IDLE", label = "Idle in Combat (Badge)" },
 }
 
-local RING_SWATCH_DEFS = {
-    {
-        group = "ring",
-        key = PB.STATES.LOW_HEALTH,
-        previewKey = "LOW_HEALTH",
-        label = "1. Low Health (Pulse)",
-        tooltip = "Pulsing ring at 100% opacity when your demon's health drops below the Low Health Alert threshold.",
-    },
-    {
-        group = "ring",
-        key = PB.STATES.ATTACKING,
-        previewKey = "ATTACKING",
-        label = "2. Attacking",
-        tooltip = "Static ring while your demon is actively engaging a hostile target (overrides Passive when using /petattack).",
-    },
-    {
-        group = "ring",
-        key = PB.STATES.PASSIVE,
-        previewKey = "PASSIVE",
-        label = "3. Passive (Combat Pulse)",
-        tooltip = "Static ring out of combat or on a Phase-Shifted Imp; pulses at 100% opacity during combat.",
-    },
-    {
-        group = "ring",
-        key = PB.STATES.NORMAL,
-        previewKey = "NORMAL",
-        label = "4. Normal / Assist",
-        tooltip = "Default active ring when your demon is healthy and not attacking or Passive.",
-    },
-}
+local function GetIconStyleOptions()
+    local cfg = PB.GetClassConfig()
+    return {
+        { value = PB.ICON_STYLE_PET, label = cfg.activePetLabel },
+        { value = PB.ICON_STYLE_STATIC, label = "Static Marker" },
+    }
+end
 
-local BADGE_SWATCH_DEFS = {
-    {
-        group = "badge",
-        key = PB.BADGES.CC,
-        previewKey = "CC",
-        label = "Pet CC'd",
-        tooltip = "Top-right corner spiral badge when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
-    },
-    {
-        group = "badge",
-        key = PB.BADGES.IDLE,
-        previewKey = "IDLE",
-        label = "Idle in Combat",
-        tooltip = "Top-right corner clock badge when you are in combat and your demon has no target for 2 seconds.",
-    },
-}
+local function BuildRingSwatchDefs()
+    local cfg = PB.GetClassConfig()
+    local noun = cfg.petNoun or "pet"
+    local passiveTip = cfg.supportsPhaseShift
+        and "Static ring out of combat or on a Phase-Shifted Imp; pulses at 100% opacity during combat."
+        or "Static ring out of combat; pulses at 100% opacity during combat."
+
+    return {
+        {
+            group = "ring",
+            key = PB.STATES.LOW_HEALTH,
+            previewKey = "LOW_HEALTH",
+            label = "1. Low Health (Pulse)",
+            tooltip = "Pulsing ring at 100% opacity when your " .. noun .. "'s health drops below the Low Health Alert threshold.",
+        },
+        {
+            group = "ring",
+            key = PB.STATES.ATTACKING,
+            previewKey = "ATTACKING",
+            label = "2. Attacking",
+            tooltip = "Static ring while your " .. noun .. " is actively engaging a hostile target (overrides Passive when using /petattack).",
+        },
+        {
+            group = "ring",
+            key = PB.STATES.PASSIVE,
+            previewKey = "PASSIVE",
+            label = "3. Passive (Combat Pulse)",
+            tooltip = passiveTip,
+        },
+        {
+            group = "ring",
+            key = PB.STATES.NORMAL,
+            previewKey = "NORMAL",
+            label = "4. Normal / Assist",
+            tooltip = "Default active ring when your " .. noun .. " is healthy and not attacking or Passive. Uses your class color by default until customized.",
+        },
+    }
+end
+
+local function BuildBadgeSwatchDefs()
+    local cfg = PB.GetClassConfig()
+    local noun = cfg.petNoun or "pet"
+
+    return {
+        {
+            group = "badge",
+            key = PB.BADGES.CC,
+            previewKey = "CC",
+            label = "Pet CC'd",
+            tooltip = "Top-right corner spiral badge when your " .. noun .. " is stunned, feared, banished, or otherwise crowd-controlled.",
+        },
+        {
+            group = "badge",
+            key = PB.BADGES.IDLE,
+            previewKey = "IDLE",
+            label = "Idle in Combat",
+            tooltip = "Top-right corner clock badge when you are in combat and your " .. noun .. " has no target for 2 seconds.",
+        },
+    }
+end
 
 local function ApplyBorderTextures(frame, r, g, b, a)
     local top = frame:CreateTexture(nil, "BORDER")
@@ -107,7 +126,7 @@ end
 
 local function CreateCustomSlider(parent, labelText, limits, formatFn, onValueChanged)
     local container = CreateFrame("Frame", nil, parent)
-    container:SetSize(310, 44)
+    container:SetSize(310, 42)
 
     local label = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     label:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
@@ -188,30 +207,331 @@ local function CreateCustomSlider(parent, labelText, limits, formatFn, onValueCh
 end
 
 local function GetIconStyleLabel(value)
-    for i = 1, #ICON_STYLE_OPTIONS do
-        if ICON_STYLE_OPTIONS[i].value == value then
-            return ICON_STYLE_OPTIONS[i].label
+    local options = GetIconStyleOptions()
+    for i = 1, #options do
+        if options[i].value == value then
+            return options[i].label
         end
     end
-    return "Active Demon"
+    return options[1].label
 end
 
 local function CloseDropdownMenu()
     if dropdownMenu and dropdownMenu:IsShown() then
         dropdownMenu:Hide()
     end
+    if profileDropdownMenu and profileDropdownMenu:IsShown() then
+        profileDropdownMenu:Hide()
+    end
+end
+
+local function GetPopupEditBox(dialog)
+    if not dialog then
+        return nil
+    end
+    if dialog.GetEditBox then
+        local eb = dialog:GetEditBox()
+        if eb then
+            return eb
+        end
+    end
+    if dialog.editBox then
+        return dialog.editBox
+    end
+    if dialog.GetName then
+        local name = dialog:GetName()
+        if name then
+            return _G[name .. "EditBox"]
+        end
+    end
+    return nil
+end
+
+local function HandleCreateProfileInput(rawName, copyCurrent)
+    local ok, err = PB.CreateProfile(rawName, copyCurrent)
+    if not ok and err then
+        print(PB.PREFIX .. ": " .. err)
+    end
+end
+
+local function EnsureProfilePopups()
+    if popupsRegistered or not StaticPopupDialogs then
+        return
+    end
+    popupsRegistered = true
+
+    StaticPopupDialogs["PETBEACON_NEW_PROFILE"] = {
+        text = "Create a new PetBeacon profile with default settings:",
+        button1 = ACCEPT or "Create",
+        button2 = CANCEL or "Cancel",
+        hasEditBox = true,
+        maxLetters = PB.MAX_PROFILE_NAME_LENGTH,
+        OnShow = function(self)
+            local eb = GetPopupEditBox(self)
+            if eb then
+                eb:SetText("")
+                eb:SetFocus()
+            end
+        end,
+        OnAccept = function(self)
+            local eb = GetPopupEditBox(self)
+            HandleCreateProfileInput(eb and eb:GetText() or "", false)
+        end,
+        EditBoxOnEnterPressed = function(self)
+            local parent = self:GetParent()
+            HandleCreateProfileInput(self:GetText() or "", false)
+            if parent then
+                parent:Hide()
+            end
+        end,
+        EditBoxOnEscapePressed = function(self)
+            local parent = self:GetParent()
+            if parent then
+                parent:Hide()
+            end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+
+    StaticPopupDialogs["PETBEACON_COPY_PROFILE"] = {
+        text = "Create a copy of profile '%s' named:",
+        button1 = ACCEPT or "Copy",
+        button2 = CANCEL or "Cancel",
+        hasEditBox = true,
+        maxLetters = PB.MAX_PROFILE_NAME_LENGTH,
+        OnShow = function(self)
+            local eb = GetPopupEditBox(self)
+            if eb then
+                local suggested = (PB.GetActiveProfileName() or PB.DEFAULT_PROFILE_NAME) .. " Copy"
+                if #suggested > PB.MAX_PROFILE_NAME_LENGTH then
+                    suggested = string.sub(suggested, 1, PB.MAX_PROFILE_NAME_LENGTH)
+                end
+                eb:SetText(suggested)
+                eb:HighlightText()
+                eb:SetFocus()
+            end
+        end,
+        OnAccept = function(self)
+            local eb = GetPopupEditBox(self)
+            HandleCreateProfileInput(eb and eb:GetText() or "", true)
+        end,
+        EditBoxOnEnterPressed = function(self)
+            local parent = self:GetParent()
+            HandleCreateProfileInput(self:GetText() or "", true)
+            if parent then
+                parent:Hide()
+            end
+        end,
+        EditBoxOnEscapePressed = function(self)
+            local parent = self:GetParent()
+            if parent then
+                parent:Hide()
+            end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+
+    StaticPopupDialogs["PETBEACON_DELETE_PROFILE"] = {
+        text = "Delete PetBeacon profile '%s'?\n\nAny characters using it will switch back to Default.",
+        button1 = DELETE or "Delete",
+        button2 = CANCEL or "Cancel",
+        OnAccept = function()
+            local ok, err = PB.DeleteProfile(PB.GetActiveProfileName())
+            if not ok and err then
+                print(PB.PREFIX .. ": " .. err)
+            end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+end
+
+local function RebuildProfileDropdownMenu()
+    if not profileDropdownMenu then
+        return
+    end
+
+    local names = PB.GetProfileNames()
+    local activeName = PB.GetActiveProfileName()
+    local menuWidth = 185
+
+    profileDropdownMenu:SetSize(menuWidth, (#names * 22) + 6)
+
+    for i = 1, #names do
+        local profName = names[i]
+        local item = profileMenuButtons[i]
+        if not item then
+            item = CreateFrame("Button", nil, profileDropdownMenu)
+            item:SetSize(menuWidth - 6, 20)
+
+            local itemHL = item:CreateTexture(nil, "HIGHLIGHT")
+            itemHL:SetAllPoints(item)
+            itemHL:SetColorTexture(0.68, 0.36, 0.98, 0.28)
+
+            local itemText = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            itemText:SetPoint("LEFT", item, "LEFT", 8, 0)
+            itemText:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+            itemText:SetJustifyH("LEFT")
+            item.text = itemText
+
+            profileMenuButtons[i] = item
+        end
+
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", profileDropdownMenu, "TOPLEFT", 3, -3 - ((i - 1) * 22))
+        item.text:SetText(profName)
+        item.text:SetFontObject((profName == activeName) and "GameFontNormalSmall" or "GameFontHighlightSmall")
+        item:SetScript("OnClick", function()
+            profileDropdownMenu:Hide()
+            PB.SelectProfile(profName)
+        end)
+        item:Show()
+    end
+
+    for i = #names + 1, #profileMenuButtons do
+        profileMenuButtons[i]:Hide()
+    end
+end
+
+local function CreateProfileBar(parent)
+    EnsureProfilePopups()
+
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetSize(575, 28)
+
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(bar)
+    bg:SetColorTexture(0.08, 0.08, 0.11, 0.85)
+    ApplyBorderTextures(bar, 0.30, 0.28, 0.38, 0.90)
+
+    local label = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("LEFT", bar, "LEFT", 10, 0)
+    label:SetText("Profile:")
+
+    local button = CreateFrame("Button", nil, bar)
+    button:SetSize(185, 20)
+    button:SetPoint("LEFT", label, "RIGHT", 8, 0)
+
+    local btnBg = button:CreateTexture(nil, "BACKGROUND")
+    btnBg:SetAllPoints(button)
+    btnBg:SetColorTexture(0.09, 0.09, 0.12, 0.95)
+    ApplyBorderTextures(button, 0.42, 0.42, 0.48, 0.9)
+
+    local btnText = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    btnText:SetPoint("LEFT", button, "LEFT", 8, 0)
+    btnText:SetPoint("RIGHT", button, "RIGHT", -22, 0)
+    btnText:SetJustifyH("LEFT")
+
+    local arrow = button:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(14, 14)
+    arrow:SetPoint("RIGHT", button, "RIGHT", -4, 0)
+    arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints(button)
+    highlight:SetColorTexture(0.68, 0.36, 0.98, 0.18)
+
+    profileDropdownMenu = CreateFrame("Frame", nil, bar)
+    profileDropdownMenu:SetFrameStrata("DIALOG")
+    profileDropdownMenu:SetFrameLevel(button:GetFrameLevel() + 20)
+    profileDropdownMenu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
+    profileDropdownMenu:Hide()
+
+    local menuBg = profileDropdownMenu:CreateTexture(nil, "BACKGROUND")
+    menuBg:SetAllPoints(profileDropdownMenu)
+    menuBg:SetColorTexture(0.07, 0.07, 0.10, 0.98)
+    ApplyBorderTextures(profileDropdownMenu, 0.55, 0.38, 0.78, 0.95)
+
+    button:SetScript("OnClick", function()
+        if dropdownMenu and dropdownMenu:IsShown() then
+            dropdownMenu:Hide()
+        end
+        if profileDropdownMenu:IsShown() then
+            profileDropdownMenu:Hide()
+        else
+            RebuildProfileDropdownMenu()
+            profileDropdownMenu:Show()
+        end
+    end)
+
+    local newBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    newBtn:SetSize(54, 20)
+    newBtn:SetPoint("LEFT", button, "RIGHT", 6, 0)
+    newBtn:SetText("New")
+    if newBtn.GetFontString and newBtn:GetFontString() then
+        newBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
+    end
+    newBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        if StaticPopup_Show then
+            StaticPopup_Show("PETBEACON_NEW_PROFILE")
+        end
+    end)
+
+    local copyBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    copyBtn:SetSize(54, 20)
+    copyBtn:SetPoint("LEFT", newBtn, "RIGHT", 4, 0)
+    copyBtn:SetText("Copy")
+    if copyBtn.GetFontString and copyBtn:GetFontString() then
+        copyBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
+    end
+    copyBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        if StaticPopup_Show then
+            StaticPopup_Show("PETBEACON_COPY_PROFILE", PB.GetActiveProfileName())
+        end
+    end)
+
+    local deleteBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    deleteBtn:SetSize(58, 20)
+    deleteBtn:SetPoint("LEFT", copyBtn, "RIGHT", 4, 0)
+    deleteBtn:SetText("Delete")
+    if deleteBtn.GetFontString and deleteBtn:GetFontString() then
+        deleteBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
+    end
+    deleteBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        local active = PB.GetActiveProfileName()
+        if active == PB.DEFAULT_PROFILE_NAME then
+            return
+        end
+        if StaticPopup_Show then
+            StaticPopup_Show("PETBEACON_DELETE_PROFILE", active)
+        end
+    end)
+
+    local cfg = PB.GetClassConfig()
+    local classTag = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    classTag:SetPoint("RIGHT", bar, "RIGHT", -10, 0)
+    classTag:SetText(PB.FormatColorHex(PB.GetClassNormalColor()) .. cfg.className .. "|r")
+
+    bar.dropdownButton = button
+    bar.dropdownText = btnText
+    bar.newButton = newBtn
+    bar.copyButton = copyBtn
+    bar.deleteButton = deleteBtn
+    return bar
 end
 
 local function CreateCustomDropdown(parent, labelText, onSelect)
+    local options = GetIconStyleOptions()
     local container = CreateFrame("Frame", nil, parent)
-    container:SetSize(310, 46)
+    container:SetSize(310, 44)
 
     local label = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     label:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
     label:SetText(labelText)
 
     local button = CreateFrame("Button", nil, container)
-    button:SetSize(200, 24)
+    button:SetSize(200, 22)
     button:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -4)
 
     local bg = button:CreateTexture(nil, "BACKGROUND")
@@ -236,7 +556,7 @@ local function CreateCustomDropdown(parent, labelText, onSelect)
     dropdownMenu = CreateFrame("Frame", nil, container)
     dropdownMenu:SetFrameStrata("DIALOG")
     dropdownMenu:SetFrameLevel(button:GetFrameLevel() + 20)
-    dropdownMenu:SetSize(200, (#ICON_STYLE_OPTIONS * 24) + 6)
+    dropdownMenu:SetSize(200, (#options * 24) + 6)
     dropdownMenu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
     dropdownMenu:Hide()
 
@@ -245,8 +565,8 @@ local function CreateCustomDropdown(parent, labelText, onSelect)
     menuBg:SetColorTexture(0.07, 0.07, 0.10, 0.98)
     ApplyBorderTextures(dropdownMenu, 0.55, 0.38, 0.78, 0.95)
 
-    for i = 1, #ICON_STYLE_OPTIONS do
-        local opt = ICON_STYLE_OPTIONS[i]
+    for i = 1, #options do
+        local opt = options[i]
         local item = CreateFrame("Button", nil, dropdownMenu)
         item:SetSize(194, 22)
         item:SetPoint("TOPLEFT", dropdownMenu, "TOPLEFT", 3, -3 - ((i - 1) * 24))
@@ -267,6 +587,9 @@ local function CreateCustomDropdown(parent, labelText, onSelect)
     end
 
     button:SetScript("OnClick", function()
+        if profileDropdownMenu and profileDropdownMenu:IsShown() then
+            profileDropdownMenu:Hide()
+        end
         if dropdownMenu:IsShown() then
             dropdownMenu:Hide()
         else
@@ -281,7 +604,7 @@ end
 
 local function CreatePreviewStage(parent)
     local stage = CreateFrame("Frame", nil, parent)
-    stage:SetSize(235, 210)
+    stage:SetSize(235, 194)
     stage:SetClipsChildren(true)
 
     local bg = stage:CreateTexture(nil, "BACKGROUND")
@@ -290,18 +613,18 @@ local function CreatePreviewStage(parent)
     ApplyBorderTextures(stage, 0.35, 0.32, 0.44, 0.95)
 
     local header = stage:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    header:SetPoint("TOP", stage, "TOP", 0, -8)
+    header:SetPoint("TOP", stage, "TOP", 0, -7)
     header:SetText("Live Preview")
 
     -- Mock friendly nameplate anchor positioned near lower center of stage
     local mockPlate = CreateFrame("Frame", nil, stage)
     mockPlate:SetSize(112, 16)
-    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -44)
+    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -40)
     mockPlate:Hide()
 
     local mockName = mockPlate:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     mockName:SetPoint("BOTTOM", mockPlate, "TOP", 0, 2)
-    mockName:SetText("|cff4dff79Active Demon|r")
+    mockName:SetText("|cff4dff79" .. PB.GetClassConfig().activePetLabel .. "|r")
     mockPlate.nameText = mockName
 
     local mockBarBg = mockPlate:CreateTexture(nil, "BACKGROUND")
@@ -364,6 +687,7 @@ local function OpenColorPicker(entry)
         return
     end
     local origR, origG, origB = current.r, current.g, current.b
+    local wasAutoNormal = (entry.group == "ring" and entry.key == PB.STATES.NORMAL and not PB.IsNormalColorCustom())
 
     local function OnColorChanged()
         if not ColorPickerFrame or not ColorPickerFrame.GetColorRGB then
@@ -374,6 +698,10 @@ local function OpenColorPicker(entry)
     end
 
     local function OnCancel(previousValues)
+        if wasAutoNormal then
+            PB.ClearNormalColorOverride()
+            return
+        end
         local r, g, b = origR, origG, origB
         if type(previousValues) == "table" then
             r = previousValues.r or previousValues[1] or origR
@@ -475,7 +803,11 @@ local function CreateColorSwatchRow(parent, entry)
         GameTooltip:SetText(entry.label, 1, 1, 1)
         GameTooltip:AddLine(entry.tooltip, 0.85, 0.85, 0.90, true)
         if color then
-            GameTooltip:AddLine("Current: " .. PB.FormatColorHex(color) .. PB.FormatColorCode(color) .. "|r — Click to customize.", 0.72, 0.72, 0.78, true)
+            local suffix = ""
+            if entry.group == "ring" and entry.key == PB.STATES.NORMAL then
+                suffix = PB.IsNormalColorCustom() and " (Custom)" or " (Class Default)"
+            end
+            GameTooltip:AddLine("Current: " .. PB.FormatColorHex(color) .. PB.FormatColorCode(color) .. "|r" .. suffix .. " — Click to customize.", 0.72, 0.72, 0.78, true)
         end
         GameTooltip:Show()
     end)
@@ -545,17 +877,18 @@ function PB.RefreshPreview()
     end
 
     local db = PB.db or PB.DEFAULTS
+    local activePetLabel = PB.GetClassConfig().activePetLabel
     previewPlaceholder:Hide()
     previewMockPlate:Show()
     if db.hidePetNameplate then
         previewMockPlate:SetAlpha(0.28)
         if previewMockPlate.nameText then
-            previewMockPlate.nameText:SetText("|cff9a9aa8Active Demon (Hidden)|r")
+            previewMockPlate.nameText:SetText("|cff9a9aa8" .. activePetLabel .. " (Hidden)|r")
         end
     else
         previewMockPlate:SetAlpha(1.0)
         if previewMockPlate.nameText then
-            previewMockPlate.nameText:SetText("|cff4dff79Active Demon|r")
+            previewMockPlate.nameText:SetText("|cff4dff79" .. activePetLabel .. "|r")
         end
     end
     previewStateText:Show()
@@ -668,6 +1001,14 @@ function PB.RefreshOptionsUI()
     isRefreshingUI = true
     local db = PB.db
 
+    if controls.profileBar then
+        local activeProfile = PB.GetActiveProfileName()
+        controls.profileBar.dropdownText:SetText(activeProfile)
+        if controls.profileBar.deleteButton then
+            controls.profileBar.deleteButton:SetEnabled(activeProfile ~= PB.DEFAULT_PROFILE_NAME)
+        end
+    end
+
     controls.enabled:SetChecked(db.enabled)
     controls.hidePetNameplate:SetChecked(db.hidePetNameplate)
     controls.showCCBadge:SetChecked(db.showCCBadge)
@@ -697,21 +1038,23 @@ function PB.InitOptions()
         return optionsPanel
     end
 
+    local cfg = PB.GetClassConfig()
+    local noun = cfg.petNoun or "pet"
     local panel = CreateFrame("Frame", "PetBeaconOptionsPanel")
     panel.name = "PetBeacon"
 
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -16)
+    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -12)
     title:SetText("PetBeacon")
 
     local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
-    subtitle:SetText("Circular world-space tracking beacon above your active Warlock demon.")
+    subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+    subtitle:SetText("Circular world-space tracking beacon above your active Warlock or Hunter pet.")
 
     -- Friendly Nameplates status banner
     local statusBox = CreateFrame("Frame", nil, panel)
-    statusBox:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 0, -10)
-    statusBox:SetSize(575, 34)
+    statusBox:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 0, -8)
+    statusBox:SetSize(575, 32)
 
     local statusBg = statusBox:CreateTexture(nil, "BACKGROUND")
     statusBg:SetAllPoints(statusBox)
@@ -724,10 +1067,15 @@ function PB.InitOptions()
     statusText:SetJustifyH("LEFT")
     statusText:SetWordWrap(true)
 
+    -- Account-wide Profile bar
+    local profileBar = CreateProfileBar(panel)
+    profileBar:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", 0, -7)
+    controls.profileBar = profileBar
+
     -- Enable PetBeacon checkbox
     local enableCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    enableCheck:SetSize(26, 26)
-    enableCheck:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", -2, -10)
+    enableCheck:SetSize(24, 24)
+    enableCheck:SetPoint("TOPLEFT", profileBar, "BOTTOMLEFT", -2, -8)
     local enableLabel = enableCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     enableLabel:SetPoint("LEFT", enableCheck, "RIGHT", 6, 0)
     enableLabel:SetText("Enable PetBeacon")
@@ -741,8 +1089,8 @@ function PB.InitOptions()
 
     -- Hide Own Pet Nameplate checkbox
     local hidePlateCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    hidePlateCheck:SetSize(26, 26)
-    hidePlateCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 0, -1)
+    hidePlateCheck:SetSize(24, 24)
+    hidePlateCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", 0, 0)
     local hidePlateLabel = hidePlateCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     hidePlateLabel:SetPoint("LEFT", hidePlateCheck, "RIGHT", 6, 0)
     hidePlateLabel:SetText("Hide Own Pet Nameplate")
@@ -772,8 +1120,8 @@ function PB.InitOptions()
 
     -- Show CC Badge checkbox
     local ccBadgeCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    ccBadgeCheck:SetSize(26, 26)
-    ccBadgeCheck:SetPoint("TOPLEFT", hidePlateCheck, "BOTTOMLEFT", 0, -1)
+    ccBadgeCheck:SetSize(24, 24)
+    ccBadgeCheck:SetPoint("TOPLEFT", hidePlateCheck, "BOTTOMLEFT", 0, 0)
     local ccBadgeLabel = ccBadgeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ccBadgeLabel:SetPoint("LEFT", ccBadgeCheck, "RIGHT", 6, 0)
     ccBadgeLabel:SetText("Show CC Badge")
@@ -788,7 +1136,7 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show CC Badge", 1, 1, 1)
         GameTooltip:AddLine(
-            "Displays a top-right spiral corner badge (default cyan) when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
+            "Displays a top-right spiral corner badge (default cyan) when your " .. noun .. " is stunned, feared, banished, or otherwise crowd-controlled.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()
@@ -803,8 +1151,8 @@ function PB.InitOptions()
 
     -- Show Idle in Combat Badge checkbox
     local idleBadgeCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    idleBadgeCheck:SetSize(26, 26)
-    idleBadgeCheck:SetPoint("TOPLEFT", ccBadgeCheck, "BOTTOMLEFT", 0, -1)
+    idleBadgeCheck:SetSize(24, 24)
+    idleBadgeCheck:SetPoint("TOPLEFT", ccBadgeCheck, "BOTTOMLEFT", 0, 0)
     local idleBadgeLabel = idleBadgeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     idleBadgeLabel:SetPoint("LEFT", idleBadgeCheck, "RIGHT", 6, 0)
     idleBadgeLabel:SetText("Show Idle in Combat Badge")
@@ -818,10 +1166,10 @@ function PB.InitOptions()
         end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show Idle in Combat Badge", 1, 1, 1)
-        GameTooltip:AddLine(
-            "Displays a top-right clock corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.",
-            0.85, 0.85, 0.90, true
-        )
+        local idleTip = cfg.supportsPhaseShift
+            and "Displays a top-right clock corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp."
+            or "Displays a top-right clock corner badge (default yellow) when you are in combat and your pet has no target for 2 seconds. Automatically suppressed while Passive or CC'd."
+        GameTooltip:AddLine(idleTip, 0.85, 0.85, 0.90, true)
         GameTooltip:Show()
     end)
     idleBadgeCheck:SetScript("OnLeave", function()
@@ -836,7 +1184,7 @@ function PB.InitOptions()
     local iconStyleDrop = CreateCustomDropdown(panel, "Icon Style", function(value)
         PB.SetSetting("iconStyle", value)
     end)
-    iconStyleDrop:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 2, -6)
+    iconStyleDrop:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 2, -5)
     controls.iconStyle = iconStyleDrop
 
     -- Beacon Size slider
@@ -845,7 +1193,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("size", v)
     end)
-    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -8)
+    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -6)
     controls.size = sizeSlider
 
     -- Vertical Offset (Y) slider
@@ -854,7 +1202,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("offsetY", v)
     end)
-    offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -6)
+    offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -4)
     controls.offsetY = offsetYSlider
 
     -- Horizontal Offset (X) slider
@@ -863,7 +1211,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("offsetX", v)
     end)
-    offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -6)
+    offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -4)
     controls.offsetX = offsetXSlider
 
     -- Normal Opacity slider
@@ -872,7 +1220,7 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("opacity", v)
     end)
-    opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -6)
+    opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -4)
     controls.opacity = opacitySlider
 
     -- Low Health Alert slider
@@ -884,17 +1232,17 @@ function PB.InitOptions()
     end, function(v)
         PB.SetSetting("lowHealthThreshold", v)
     end)
-    lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -6)
+    lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -4)
     controls.lowHealth = lowHealthSlider
 
     -- Embedded Live Preview stage (right column)
     previewStage = CreatePreviewStage(panel)
-    previewStage:SetPoint("TOPRIGHT", statusBox, "BOTTOMRIGHT", 0, -10)
+    previewStage:SetPoint("TOPRIGHT", profileBar, "BOTTOMRIGHT", 0, -8)
 
     -- Preview toggle & state cycle buttons right below the preview stage
     local previewBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    previewBtn:SetSize(130, 24)
-    previewBtn:SetPoint("TOPLEFT", previewStage, "BOTTOMLEFT", 0, -8)
+    previewBtn:SetSize(130, 22)
+    previewBtn:SetPoint("TOPLEFT", previewStage, "BOTTOMLEFT", 0, -6)
     previewBtn:SetText("Preview: Off")
     previewBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
@@ -907,8 +1255,8 @@ function PB.InitOptions()
     controls.previewButton = previewBtn
 
     local cycleBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    cycleBtn:SetSize(99, 24)
-    cycleBtn:SetPoint("TOPRIGHT", previewStage, "BOTTOMRIGHT", 0, -8)
+    cycleBtn:SetSize(99, 22)
+    cycleBtn:SetPoint("TOPRIGHT", previewStage, "BOTTOMRIGHT", 0, -6)
     cycleBtn:SetText("Cycle State")
     cycleBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
@@ -924,12 +1272,12 @@ function PB.InitOptions()
 
     -- Interactive Ring Colors (Priority Order) & Reset Colors button
     local ringHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    ringHeader:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -10)
+    ringHeader:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -8)
     ringHeader:SetText("|cffd8c8ffRing Colors (Priority):|r")
 
     local resetColorsBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     resetColorsBtn:SetSize(84, 18)
-    resetColorsBtn:SetPoint("TOPRIGHT", cycleBtn, "BOTTOMRIGHT", 0, -7)
+    resetColorsBtn:SetPoint("TOPRIGHT", cycleBtn, "BOTTOMRIGHT", 0, -5)
     resetColorsBtn:SetText("Reset Colors")
     if resetColorsBtn.GetFontString and resetColorsBtn:GetFontString() then
         resetColorsBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
@@ -940,10 +1288,11 @@ function PB.InitOptions()
     end)
     controls.resetColorsButton = resetColorsBtn
 
+    local ringDefs = BuildRingSwatchDefs()
     local prevAnchor = ringHeader
-    for i = 1, #RING_SWATCH_DEFS do
-        local row = CreateColorSwatchRow(panel, RING_SWATCH_DEFS[i])
-        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -5 or -2)
+    for i = 1, #ringDefs do
+        local row = CreateColorSwatchRow(panel, ringDefs[i])
+        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -4 or -1)
         prevAnchor = row
     end
 
@@ -954,13 +1303,14 @@ function PB.InitOptions()
     oorNote:SetText("Out of Range dims static rings to 55%.")
 
     local badgeHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    badgeHeader:SetPoint("TOPLEFT", oorNote, "BOTTOMLEFT", 0, -7)
+    badgeHeader:SetPoint("TOPLEFT", oorNote, "BOTTOMLEFT", 0, -6)
     badgeHeader:SetText("|cffd8c8ffCorner Badges (Top-Right):|r")
 
+    local badgeDefs = BuildBadgeSwatchDefs()
     prevAnchor = badgeHeader
-    for i = 1, #BADGE_SWATCH_DEFS do
-        local row = CreateColorSwatchRow(panel, BADGE_SWATCH_DEFS[i])
-        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -4 or -2)
+    for i = 1, #badgeDefs do
+        local row = CreateColorSwatchRow(panel, badgeDefs[i])
+        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -3 or -1)
         prevAnchor = row
     end
 
@@ -1008,8 +1358,8 @@ function PB.InitOptions()
 end
 
 function PB.OpenOptions()
-    if not PB.isWarlock then
-        print(PB.PREFIX .. ": Active on Warlock characters only.")
+    if not PB.isSupportedClass then
+        print(PB.PREFIX .. ": Active on Warlock and Hunter characters only.")
         return
     end
 

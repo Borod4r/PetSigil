@@ -188,7 +188,7 @@ function PB.InstallNamePlateDriverHooks()
 
     if NamePlateDriverFrame.OnNamePlateAdded then
         hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
-            if not PB.isWarlock or not PB.db or not PB.IsSafeValue(unit) or type(unit) ~= "string" then
+            if not PB.isSupportedClass or not PB.db or not PB.IsSafeValue(unit) or type(unit) ~= "string" then
                 return
             end
 
@@ -584,7 +584,7 @@ function PB.FindPetNamePlate()
 end
 
 function PB.RefreshBeacon(forceLayout)
-    if not PB.isWarlock or not PB.db then
+    if not PB.isSupportedClass or not PB.db then
         PB.HideBeacon()
         return
     end
