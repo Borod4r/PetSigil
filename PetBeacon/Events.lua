@@ -46,6 +46,10 @@ local function RegisterSlashCommands()
     end
 end
 
+local function RegisterOptionalEvent(eventName)
+    pcall(eventFrame.RegisterEvent, eventFrame, eventName)
+end
+
 local function RegisterWarlockEvents()
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:RegisterEvent("UNIT_PET")
@@ -56,6 +60,8 @@ local function RegisterWarlockEvents()
     eventFrame:RegisterEvent("UNIT_TARGET")
     eventFrame:RegisterEvent("PET_BAR_UPDATE")
     eventFrame:RegisterEvent("PET_UI_UPDATE")
+    RegisterOptionalEvent("PET_ATTACK_START")
+    RegisterOptionalEvent("PET_ATTACK_STOP")
     eventFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     eventFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -107,7 +113,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         if PB.IsSafeValue(arg1) and arg1 == "pet" then
             SchedulePetRefresh(false)
         end
-    elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE" then
+    elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE"
+        or event == "PET_ATTACK_START" or event == "PET_ATTACK_STOP" then
         SchedulePetRefresh(false)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if PB.IsSafeValue(arg1) and arg1 then

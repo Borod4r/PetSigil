@@ -3,6 +3,7 @@ local _, PB = ...
 
 local optionsPanel = nil
 local controls = {}
+local colorSwatches = {}
 local previewStage = nil
 local previewBeacon = nil
 local previewMockPlate = nil
@@ -18,21 +19,64 @@ local ICON_STYLE_OPTIONS = {
     { value = PB.ICON_STYLE_STATIC, label = "Static Marker" },
 }
 
-local STATE_LABELS = {
-    PASSIVE = "|cffff4d4dPassive Stance (Red)|r",
-    LOW_HEALTH = "|cffffaa22Low Health (Amber)|r",
-    OUT_OF_RANGE = "|cffb266ffOut of Range (55%)|r",
-    NORMAL = "|cffb266ffNormal Active (Violet)|r",
-}
-
 local PREVIEW_MODES = {
     { key = "LIVE", label = "Live" },
-    { key = "NORMAL", label = "|cffb266ffNormal Active (Violet)|r" },
-    { key = "OUT_OF_RANGE", label = "|cffb266ffOut of Range (55%)|r" },
-    { key = "LOW_HEALTH", label = "|cffffaa22Low Health (Amber)|r" },
-    { key = "PASSIVE", label = "|cffff4d4dPassive Stance (Red)|r" },
-    { key = "CC", label = "|cff38d9ffPet CC'd (Cyan Badge)|r" },
-    { key = "IDLE", label = "|cffffd629Idle in Combat (Yellow Badge)|r" },
+    { key = "NORMAL", label = "Normal / Assist" },
+    { key = "ATTACKING", label = "Attacking" },
+    { key = "OUT_OF_RANGE", label = "Out of Range (55%)" },
+    { key = "LOW_HEALTH", label = "Low Health (Pulse)" },
+    { key = "PASSIVE", label = "Passive (Out of Combat)" },
+    { key = "PASSIVE_COMBAT", label = "Passive (Combat Pulse)" },
+    { key = "CC", label = "Pet CC'd (Badge)" },
+    { key = "IDLE", label = "Idle in Combat (Badge)" },
+}
+
+local RING_SWATCH_DEFS = {
+    {
+        group = "ring",
+        key = PB.STATES.LOW_HEALTH,
+        previewKey = "LOW_HEALTH",
+        label = "1. Low Health (Pulse)",
+        tooltip = "Pulsing ring at 100% opacity when your demon's health drops below the Low Health Alert threshold.",
+    },
+    {
+        group = "ring",
+        key = PB.STATES.ATTACKING,
+        previewKey = "ATTACKING",
+        label = "2. Attacking",
+        tooltip = "Static ring while your demon is actively engaging a hostile target (overrides Passive when using /petattack).",
+    },
+    {
+        group = "ring",
+        key = PB.STATES.PASSIVE,
+        previewKey = "PASSIVE",
+        label = "3. Passive (Combat Pulse)",
+        tooltip = "Static ring out of combat or on a Phase-Shifted Imp; pulses at 100% opacity during combat.",
+    },
+    {
+        group = "ring",
+        key = PB.STATES.NORMAL,
+        previewKey = "NORMAL",
+        label = "4. Normal / Assist",
+        tooltip = "Default active ring when your demon is healthy and not attacking or Passive.",
+    },
+}
+
+local BADGE_SWATCH_DEFS = {
+    {
+        group = "badge",
+        key = PB.BADGES.CC,
+        previewKey = "CC",
+        label = "Pet CC'd",
+        tooltip = "Top-right corner dot when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
+    },
+    {
+        group = "badge",
+        key = PB.BADGES.IDLE,
+        previewKey = "IDLE",
+        label = "Idle in Combat",
+        tooltip = "Top-right corner dot when you are in combat and your demon has no target for 2 seconds.",
+    },
 }
 
 local function ApplyBorderTextures(frame, r, g, b, a)
@@ -237,7 +281,7 @@ end
 
 local function CreatePreviewStage(parent)
     local stage = CreateFrame("Frame", nil, parent)
-    stage:SetSize(235, 305)
+    stage:SetSize(235, 210)
     stage:SetClipsChildren(true)
 
     local bg = stage:CreateTexture(nil, "BACKGROUND")
@@ -246,13 +290,13 @@ local function CreatePreviewStage(parent)
     ApplyBorderTextures(stage, 0.35, 0.32, 0.44, 0.95)
 
     local header = stage:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    header:SetPoint("TOP", stage, "TOP", 0, -10)
+    header:SetPoint("TOP", stage, "TOP", 0, -8)
     header:SetText("Live Preview")
 
     -- Mock friendly nameplate anchor positioned near lower center of stage
     local mockPlate = CreateFrame("Frame", nil, stage)
     mockPlate:SetSize(112, 16)
-    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -58)
+    mockPlate:SetPoint("CENTER", stage, "CENTER", 0, -44)
     mockPlate:Hide()
 
     local mockName = mockPlate:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -272,13 +316,13 @@ local function CreatePreviewStage(parent)
 
     local placeholder = stage:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     placeholder:SetPoint("CENTER", stage, "CENTER", 0, 0)
-    placeholder:SetWidth(195)
+    placeholder:SetWidth(200)
     placeholder:SetJustifyH("CENTER")
-    placeholder:SetText("Click 'Preview' or 'Cycle State' to inspect size, offsets, rings, and badges.")
+    placeholder:SetText("Click 'Preview', 'Cycle State', or any color swatch below to inspect rings and badges.")
 
     local stateLabel = stage:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    stateLabel:SetPoint("BOTTOM", stage, "BOTTOM", 0, 12)
-    stateLabel:SetWidth(215)
+    stateLabel:SetPoint("BOTTOM", stage, "BOTTOM", 0, 8)
+    stateLabel:SetWidth(218)
     stateLabel:SetJustifyH("CENTER")
     stateLabel:Hide()
 
@@ -289,6 +333,156 @@ local function CreatePreviewStage(parent)
     previewBeacon:Hide()
 
     return stage
+end
+
+local function SelectPreviewModeByKey(modeKey)
+    for i = 1, #PREVIEW_MODES do
+        if PREVIEW_MODES[i].key == modeKey then
+            previewModeIndex = i
+            PB.previewEnabled = true
+            PB.RefreshPreview()
+            return
+        end
+    end
+end
+
+local function GetSwatchColor(entry)
+    if entry.group == "ring" then
+        return PB.GetRingColor(entry.key)
+    end
+    return PB.GetBadgeColor(entry.key)
+end
+
+local function OpenColorPicker(entry)
+    CloseDropdownMenu()
+    if entry.previewKey then
+        SelectPreviewModeByKey(entry.previewKey)
+    end
+
+    local current = GetSwatchColor(entry)
+    if not current then
+        return
+    end
+    local origR, origG, origB = current.r, current.g, current.b
+
+    local function OnColorChanged()
+        if not ColorPickerFrame or not ColorPickerFrame.GetColorRGB then
+            return
+        end
+        local r, g, b = ColorPickerFrame:GetColorRGB()
+        PB.SetColor(entry.group, entry.key, r, g, b)
+    end
+
+    local function OnCancel(previousValues)
+        local r, g, b = origR, origG, origB
+        if type(previousValues) == "table" then
+            r = previousValues.r or previousValues[1] or origR
+            g = previousValues.g or previousValues[2] or origG
+            b = previousValues.b or previousValues[3] or origB
+        end
+        PB.SetColor(entry.group, entry.key, r, g, b)
+    end
+
+    if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
+        ColorPickerFrame:SetupColorPickerAndShow({
+            r = origR,
+            g = origG,
+            b = origB,
+            hasOpacity = false,
+            swatchFunc = OnColorChanged,
+            cancelFunc = OnCancel,
+        })
+    elseif ColorPickerFrame then
+        ColorPickerFrame.hasOpacity = false
+        ColorPickerFrame.previousValues = { origR, origG, origB }
+        ColorPickerFrame.func = OnColorChanged
+        ColorPickerFrame.opacityFunc = nil
+        ColorPickerFrame.cancelFunc = OnCancel
+        ColorPickerFrame:SetColorRGB(origR, origG, origB)
+        ColorPickerFrame:Hide()
+        ColorPickerFrame:Show()
+    end
+end
+
+local function CreateColorSwatchRow(parent, entry)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(235, 18)
+
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints(row)
+    hl:SetColorTexture(0.68, 0.36, 0.98, 0.16)
+
+    local swatch = CreateFrame("Frame", nil, row)
+    swatch:SetSize(14, 14)
+    swatch:SetPoint("LEFT", row, "LEFT", 2, 0)
+
+    local fill = swatch:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", swatch, "TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -1, 1)
+    ApplyBorderTextures(swatch, 0.55, 0.55, 0.62, 0.95)
+
+    local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("LEFT", swatch, "RIGHT", 7, 0)
+    label:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    label:SetJustifyH("LEFT")
+    label:SetText(entry.label)
+
+    row:SetScript("OnClick", function()
+        OpenColorPicker(entry)
+    end)
+
+    row:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        local color = GetSwatchColor(entry)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(entry.label, 1, 1, 1)
+        GameTooltip:AddLine(entry.tooltip, 0.85, 0.85, 0.90, true)
+        if color then
+            GameTooltip:AddLine("Current: " .. PB.FormatColorHex(color) .. PB.FormatColorCode(color) .. "|r — Click to customize.", 0.72, 0.72, 0.78, true)
+        end
+        GameTooltip:Show()
+    end)
+
+    row:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+
+    row.entry = entry
+    row.fill = fill
+    colorSwatches[#colorSwatches + 1] = row
+    return row
+end
+
+function PB.RefreshColorSwatches()
+    for i = 1, #colorSwatches do
+        local row = colorSwatches[i]
+        local color = GetSwatchColor(row.entry)
+        if color then
+            row.fill:SetColorTexture(color.r, color.g, color.b, 1.0)
+        end
+    end
+end
+
+local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange)
+    local name
+    if stateKey == PB.STATES.LOW_HEALTH then
+        name = "Low Health (Pulse)"
+    elseif stateKey == PB.STATES.ATTACKING then
+        name = "Attacking"
+    elseif stateKey == PB.STATES.PASSIVE then
+        name = shouldPulse and "Passive (Combat Pulse)" or "Passive (Out of Combat)"
+    else
+        name = "Normal / Assist"
+    end
+
+    if isOutOfRange and not shouldPulse then
+        name = name .. " (55% OoR)"
+    end
+    return PB.FormatColorHex(color) .. name .. "|r"
 end
 
 function PB.RefreshPreview()
@@ -333,51 +527,67 @@ function PB.RefreshPreview()
 
     local mode = PREVIEW_MODES[previewModeIndex] or PREVIEW_MODES[1]
     local stateKey = PB.STATES.NORMAL
-    local color = PB.RING_COLORS.NORMAL
+    local color = PB.GetRingColor(PB.STATES.NORMAL)
     local alpha = db.opacity / 100
     local shouldPulse = false
+    local isOutOfRange = false
     local useSecretLowHealth = false
     local secretOverlayAlpha = nil
     local secretBeaconAlpha = nil
     local badgeType = PB.BADGES.NONE
-    local labelText = STATE_LABELS.NORMAL
+    local labelText = PB.FormatColorHex(color) .. "Normal / Assist|r"
 
     if mode.key == "LIVE" then
         if PB.HasActivePet() then
-            stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
-            badgeType = PB.EvaluatePetBadge(stateKey == PB.STATES.PASSIVE)
+            stateKey, color, alpha, shouldPulse, isOutOfRange, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+            badgeType = PB.EvaluatePetBadge(PB.IsPetPassive())
         end
-        labelText = STATE_LABELS[stateKey] or STATE_LABELS.NORMAL
+        labelText = FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange)
         if badgeType == PB.BADGES.CC then
-            labelText = labelText .. " + |cff38d9ffCC|r"
+            labelText = labelText .. " + " .. PB.FormatColorHex(PB.GetBadgeColor(PB.BADGES.CC)) .. "CC|r"
         elseif badgeType == PB.BADGES.IDLE then
-            labelText = labelText .. " + |cffffd629Idle|r"
+            labelText = labelText .. " + " .. PB.FormatColorHex(PB.GetBadgeColor(PB.BADGES.IDLE)) .. "Idle|r"
         end
+    elseif mode.key == "ATTACKING" then
+        stateKey = PB.STATES.ATTACKING
+        color = PB.GetRingColor(PB.STATES.ATTACKING)
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "OUT_OF_RANGE" then
-        stateKey = PB.STATES.OUT_OF_RANGE
-        color = PB.RING_COLORS.OUT_OF_RANGE
+        color = PB.GetRingColor(PB.STATES.NORMAL)
         alpha = PB.OUT_OF_RANGE_ALPHA
-        labelText = mode.label
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "LOW_HEALTH" then
         stateKey = PB.STATES.LOW_HEALTH
-        color = PB.RING_COLORS.LOW_HEALTH
+        color = PB.GetRingColor(PB.STATES.LOW_HEALTH)
         alpha = 1.0
         shouldPulse = true
-        labelText = mode.label
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "PASSIVE" then
         stateKey = PB.STATES.PASSIVE
-        color = PB.RING_COLORS.PASSIVE
+        color = PB.GetRingColor(PB.STATES.PASSIVE)
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+    elseif mode.key == "PASSIVE_COMBAT" then
+        stateKey = PB.STATES.PASSIVE
+        color = PB.GetRingColor(PB.STATES.PASSIVE)
         alpha = 1.0
         shouldPulse = true
-        labelText = mode.label
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "CC" then
         badgeType = PB.BADGES.CC
-        labelText = db.showCCBadge and mode.label or (mode.label .. " |cff9a9aa8(Off)|r")
+        local ccColor = PB.GetBadgeColor(PB.BADGES.CC)
+        labelText = PB.FormatColorHex(ccColor) .. mode.label .. "|r"
+        if not db.showCCBadge then
+            labelText = labelText .. " |cff9a9aa8(Off)|r"
+        end
     elseif mode.key == "IDLE" then
         badgeType = PB.BADGES.IDLE
-        labelText = db.showIdleBadge and mode.label or (mode.label .. " |cff9a9aa8(Off)|r")
+        local idleColor = PB.GetBadgeColor(PB.BADGES.IDLE)
+        labelText = PB.FormatColorHex(idleColor) .. mode.label .. "|r"
+        if not db.showIdleBadge then
+            labelText = labelText .. " |cff9a9aa8(Off)|r"
+        end
     else
-        labelText = mode.label
+        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     end
 
     previewBeacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
@@ -438,6 +648,7 @@ function PB.RefreshOptionsUI()
     isRefreshingUI = false
 
     PB.RefreshStatusNote()
+    PB.RefreshColorSwatches()
     PB.RefreshPreview()
 end
 
@@ -537,7 +748,7 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show CC Badge", 1, 1, 1)
         GameTooltip:AddLine(
-            "Displays a solid cyan top-right corner badge when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
+            "Displays a solid top-right corner badge (default cyan) when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()
@@ -568,7 +779,7 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show Idle in Combat Badge", 1, 1, 1)
         GameTooltip:AddLine(
-            "Displays a solid yellow top-right corner badge when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.",
+            "Displays a solid top-right corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()
@@ -638,12 +849,12 @@ function PB.InitOptions()
 
     -- Embedded Live Preview stage (right column)
     previewStage = CreatePreviewStage(panel)
-    previewStage:SetPoint("TOPRIGHT", statusBox, "BOTTOMRIGHT", 0, -12)
+    previewStage:SetPoint("TOPRIGHT", statusBox, "BOTTOMRIGHT", 0, -10)
 
     -- Preview toggle & state cycle buttons right below the preview stage
     local previewBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    previewBtn:SetSize(130, 26)
-    previewBtn:SetPoint("TOPLEFT", previewStage, "BOTTOMLEFT", 0, -10)
+    previewBtn:SetSize(130, 24)
+    previewBtn:SetPoint("TOPLEFT", previewStage, "BOTTOMLEFT", 0, -8)
     previewBtn:SetText("Preview: Off")
     previewBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
@@ -656,8 +867,8 @@ function PB.InitOptions()
     controls.previewButton = previewBtn
 
     local cycleBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    cycleBtn:SetSize(99, 26)
-    cycleBtn:SetPoint("TOPRIGHT", previewStage, "BOTTOMRIGHT", 0, -10)
+    cycleBtn:SetSize(99, 24)
+    cycleBtn:SetPoint("TOPRIGHT", previewStage, "BOTTOMRIGHT", 0, -8)
     cycleBtn:SetText("Cycle State")
     cycleBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
@@ -671,20 +882,47 @@ function PB.InitOptions()
     end)
     controls.cyclePreviewButton = cycleBtn
 
-    -- Ring & Badge Legend beneath Preview buttons
-    local legend = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    legend:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -8)
-    legend:SetWidth(232)
-    legend:SetJustifyH("LEFT")
-    legend:SetText(
-        "|cffd8c8ffRing Priority:|r\n" ..
-        "1. |cffff4d4dRed (Pulse)|r — Passive stance\n" ..
-        "2. |cffffaa22Amber (Pulse)|r — Below low HP %\n" ..
-        "3. |cffb266ffViolet (55%)|r — Out of range\n" ..
-        "4. |cffb266ffViolet|r — Normal active\n" ..
-        "|cffd8c8ffCorner Badge (Top-Right):|r\n" ..
-        "|cff38d9ffCyan Dot|r — CC'd  |  |cffffd629Yellow Dot|r — Idle"
-    )
+    -- Interactive Ring Colors (Priority Order) & Reset Colors button
+    local ringHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    ringHeader:SetPoint("TOPLEFT", previewBtn, "BOTTOMLEFT", 2, -10)
+    ringHeader:SetText("|cffd8c8ffRing Colors (Priority):|r")
+
+    local resetColorsBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    resetColorsBtn:SetSize(84, 18)
+    resetColorsBtn:SetPoint("TOPRIGHT", cycleBtn, "BOTTOMRIGHT", 0, -7)
+    resetColorsBtn:SetText("Reset Colors")
+    if resetColorsBtn.GetFontString and resetColorsBtn:GetFontString() then
+        resetColorsBtn:GetFontString():SetFontObject("GameFontHighlightSmall")
+    end
+    resetColorsBtn:SetScript("OnClick", function()
+        CloseDropdownMenu()
+        PB.ResetColors()
+    end)
+    controls.resetColorsButton = resetColorsBtn
+
+    local prevAnchor = ringHeader
+    for i = 1, #RING_SWATCH_DEFS do
+        local row = CreateColorSwatchRow(panel, RING_SWATCH_DEFS[i])
+        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -5 or -2)
+        prevAnchor = row
+    end
+
+    local oorNote = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    oorNote:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", 2, -3)
+    oorNote:SetWidth(232)
+    oorNote:SetJustifyH("LEFT")
+    oorNote:SetText("Out of Range dims static rings to 55%.")
+
+    local badgeHeader = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    badgeHeader:SetPoint("TOPLEFT", oorNote, "BOTTOMLEFT", 0, -7)
+    badgeHeader:SetText("|cffd8c8ffCorner Badges (Top-Right):|r")
+
+    prevAnchor = badgeHeader
+    for i = 1, #BADGE_SWATCH_DEFS do
+        local row = CreateColorSwatchRow(panel, BADGE_SWATCH_DEFS[i])
+        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", (i == 1) and -2 or 0, (i == 1) and -4 or -2)
+        prevAnchor = row
+    end
 
     -- Modern Settings API & legacy InterfaceOptions callbacks
     panel.OnDefault = function()

@@ -29,9 +29,9 @@ PB.LIMITS = {
 }
 
 PB.STATES = {
-    PASSIVE = "PASSIVE",
     LOW_HEALTH = "LOW_HEALTH",
-    OUT_OF_RANGE = "OUT_OF_RANGE",
+    ATTACKING = "ATTACKING",
+    PASSIVE = "PASSIVE",
     NORMAL = "NORMAL",
 }
 
@@ -42,9 +42,9 @@ PB.BADGES = {
 }
 
 PB.RING_COLORS = {
-    PASSIVE = { r = 1.00, g = 0.20, b = 0.20 },
     LOW_HEALTH = { r = 1.00, g = 0.62, b = 0.08 },
-    OUT_OF_RANGE = { r = 0.68, g = 0.36, b = 0.98 },
+    ATTACKING = { r = 1.00, g = 0.20, b = 0.20 },
+    PASSIVE = { r = 0.62, g = 0.65, b = 0.70 },
     NORMAL = { r = 0.68, g = 0.36, b = 0.98 },
 }
 
@@ -270,6 +270,75 @@ local function ClampStep(value, limits, fallback)
     return n
 end
 
+local function ClampChannel(value, fallback)
+    local n = tonumber(value)
+    if not n then
+        return fallback
+    end
+    if n < 0 then
+        return 0
+    elseif n > 1 then
+        return 1
+    end
+    return n
+end
+
+local function CopyColor(src)
+    return { r = src.r, g = src.g, b = src.b }
+end
+
+local function SanitizeColorMap(savedMap, defaultsMap)
+    if type(savedMap) ~= "table" then
+        savedMap = {}
+    end
+    local clean = {}
+    for key, def in pairs(defaultsMap) do
+        local entry = savedMap[key]
+        if type(entry) == "table" then
+            clean[key] = {
+                r = ClampChannel(entry.r, def.r),
+                g = ClampChannel(entry.g, def.g),
+                b = ClampChannel(entry.b, def.b),
+            }
+        else
+            clean[key] = CopyColor(def)
+        end
+    end
+    return clean
+end
+
+function PB.FormatColorHex(color)
+    local c = color or PB.RING_COLORS.NORMAL
+    local r = math.floor(ClampChannel(c.r, 1) * 255 + 0.5)
+    local g = math.floor(ClampChannel(c.g, 1) * 255 + 0.5)
+    local b = math.floor(ClampChannel(c.b, 1) * 255 + 0.5)
+    return string.format("|cff%02x%02x%02x", r, g, b)
+end
+
+function PB.FormatColorCode(color)
+    local c = color or PB.RING_COLORS.NORMAL
+    local r = math.floor(ClampChannel(c.r, 1) * 255 + 0.5)
+    local g = math.floor(ClampChannel(c.g, 1) * 255 + 0.5)
+    local b = math.floor(ClampChannel(c.b, 1) * 255 + 0.5)
+    return string.format("#%02X%02X%02X", r, g, b)
+end
+
+function PB.GetRingColor(stateKey)
+    local saved = PB.db and PB.db.ringColors and PB.db.ringColors[stateKey]
+    if saved then
+        return saved
+    end
+    return PB.RING_COLORS[stateKey] or PB.RING_COLORS.NORMAL
+end
+
+function PB.GetBadgeColor(badgeKey)
+    local saved = PB.db and PB.db.badgeColors and PB.db.badgeColors[badgeKey]
+    if saved then
+        return saved
+    end
+    return PB.BADGE_COLORS[badgeKey]
+end
+
 function PB.IsPlayerWarlock()
     local _, classFile = UnitClass("player")
     return classFile == "WARLOCK"
@@ -301,9 +370,61 @@ function PB.InitDB()
     db.offsetX = ClampStep(db.offsetX, PB.LIMITS.offsetX, PB.DEFAULTS.offsetX)
     db.opacity = ClampStep(db.opacity, PB.LIMITS.opacity, PB.DEFAULTS.opacity)
     db.lowHealthThreshold = ClampStep(db.lowHealthThreshold, PB.LIMITS.lowHealthThreshold, PB.DEFAULTS.lowHealthThreshold)
+    db.ringColors = SanitizeColorMap(db.ringColors, PB.RING_COLORS)
+    db.badgeColors = SanitizeColorMap(db.badgeColors, PB.BADGE_COLORS)
 
     PB.db = db
     return db
+end
+
+function PB.ResetColors()
+    if not PB.db then
+        PB.InitDB()
+    end
+    PB.db.ringColors = SanitizeColorMap(nil, PB.RING_COLORS)
+    PB.db.badgeColors = SanitizeColorMap(nil, PB.BADGE_COLORS)
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(false)
+    end
+    if PB.RefreshColorSwatches then
+        PB.RefreshColorSwatches()
+    end
+    if PB.RefreshPreview then
+        PB.RefreshPreview()
+    end
+end
+
+function PB.SetColor(group, key, r, g, b)
+    if not PB.db then
+        PB.InitDB()
+    end
+
+    local defaultsMap = (group == "ring") and PB.RING_COLORS or PB.BADGE_COLORS
+    local def = defaultsMap and defaultsMap[key]
+    if not def then
+        return
+    end
+
+    local targetMap = (group == "ring") and PB.db.ringColors or PB.db.badgeColors
+    local nr = ClampChannel(r, def.r)
+    local ng = ClampChannel(g, def.g)
+    local nb = ClampChannel(b, def.b)
+    local cur = targetMap[key]
+    if cur and cur.r == nr and cur.g == ng and cur.b == nb then
+        return
+    end
+
+    targetMap[key] = { r = nr, g = ng, b = nb }
+
+    if PB.RefreshBeacon then
+        PB.RefreshBeacon(false)
+    end
+    if PB.RefreshColorSwatches then
+        PB.RefreshColorSwatches()
+    end
+    if PB.RefreshPreview then
+        PB.RefreshPreview()
+    end
 end
 
 function PB.ResetDefaults()
@@ -313,6 +434,8 @@ function PB.ResetDefaults()
     for k, v in pairs(PB.DEFAULTS) do
         PB.db[k] = v
     end
+    PB.db.ringColors = SanitizeColorMap(nil, PB.RING_COLORS)
+    PB.db.badgeColors = SanitizeColorMap(nil, PB.BADGE_COLORS)
     if PB.RefreshBeacon then
         PB.RefreshBeacon(true)
     end
@@ -550,35 +673,141 @@ function PB.IsPetOutOfRange()
     return false
 end
 
+function PB.IsPlayerInCombat()
+    if InCombatLockdown and InCombatLockdown() then
+        return true
+    end
+    if UnitAffectingCombat then
+        local ok, combat = pcall(UnitAffectingCombat, "player")
+        if ok and IsSafeValue(combat) and combat then
+            return true
+        end
+    end
+    return false
+end
+
+function PB.IsPetOrPlayerInCombat()
+    if PB.IsPlayerInCombat() then
+        return true
+    end
+    if UnitAffectingCombat then
+        local ok, combat = pcall(UnitAffectingCombat, "pet")
+        if ok and IsSafeValue(combat) and combat then
+            return true
+        end
+    end
+    return false
+end
+
+local function IsPetTargetHostile()
+    local hasTarget = UnitExists("pettarget")
+    if not IsSafeValue(hasTarget) or not hasTarget then
+        return false
+    end
+
+    local targetDead = UnitIsDeadOrGhost("pettarget")
+    if IsSafeValue(targetDead) and targetDead then
+        return false
+    end
+
+    if UnitCanAttack then
+        local ok, canAttack = pcall(UnitCanAttack, "pet", "pettarget")
+        if ok and IsSafeValue(canAttack) then
+            return canAttack == true
+        end
+    end
+
+    if UnitIsEnemy then
+        local ok, isEnemy = pcall(UnitIsEnemy, "player", "pettarget")
+        if ok and IsSafeValue(isEnemy) then
+            return isEnemy == true
+        end
+    end
+
+    -- Fallback if hostility flags are secret during combat
+    return PB.IsPetOrPlayerInCombat()
+end
+
+function PB.IsPetAttacking()
+    if not PB.HasActivePet() then
+        return false
+    end
+
+    if IsPetTargetHostile() then
+        return true
+    end
+
+    if IsPetAttackActive then
+        local ok, attackActive = pcall(IsPetAttackActive)
+        if ok and IsSafeValue(attackActive) and attackActive then
+            return true
+        end
+    end
+
+    local numSlots = NUM_PET_ACTION_SLOTS or 10
+    for i = 1, numSlots do
+        local name, _, isToken, isActive = GetPetActionInfo(i)
+        if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_ACTION_ATTACK" then
+            if IsSafeValue(isActive) and (isActive == true or isActive == 1) then
+                return true
+            end
+            break
+        end
+    end
+
+    if PB.IsPetOrPlayerInCombat() then
+        if UnitCastingInfo then
+            local ok, spellName = pcall(UnitCastingInfo, "pet")
+            if ok and IsSafeValue(spellName) and spellName ~= nil then
+                return true
+            end
+        end
+        if UnitChannelInfo then
+            local ok, spellName = pcall(UnitChannelInfo, "pet")
+            if ok and IsSafeValue(spellName) and spellName ~= nil then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
 function PB.EvaluatePetState()
     local normalOpacity = ((PB.db and PB.db.opacity) or PB.DEFAULTS.opacity) / 100
+    local isOutOfRange = PB.IsPetOutOfRange()
 
-    if PB.IsPetPassive() then
-        return PB.STATES.PASSIVE, PB.RING_COLORS.PASSIVE, 1.0, true, false, nil, nil
-    end
-
+    -- 1. Low Health (Highest priority: pulsing + forced 100% opacity, never dimmed by OoR)
     local isLowHealth, isHealthSecret = PB.GetPetLowHealthState()
     if isLowHealth then
-        return PB.STATES.LOW_HEALTH, PB.RING_COLORS.LOW_HEALTH, 1.0, true, false, nil, nil
+        return PB.STATES.LOW_HEALTH, PB.GetRingColor(PB.STATES.LOW_HEALTH), 1.0, true, isOutOfRange, false, nil, nil
     end
 
+    -- Evaluate base state: 2. Attacking > 3. Passive > 4. Normal / Assist
     local baseState = PB.STATES.NORMAL
-    local baseColor = PB.RING_COLORS.NORMAL
-    local baseAlpha = normalOpacity
-    if PB.IsPetOutOfRange() then
-        baseState = PB.STATES.OUT_OF_RANGE
-        baseColor = PB.RING_COLORS.OUT_OF_RANGE
-        baseAlpha = PB.OUT_OF_RANGE_ALPHA
+    local basePulse = false
+    local baseAlpha = isOutOfRange and PB.OUT_OF_RANGE_ALPHA or normalOpacity
+
+    if PB.IsPetAttacking() then
+        baseState = PB.STATES.ATTACKING
+    elseif PB.IsPetPassive() then
+        baseState = PB.STATES.PASSIVE
+        if PB.IsPetOrPlayerInCombat() and not PB.IsPetPhaseShifted() then
+            basePulse = true
+            baseAlpha = 1.0
+        end
     end
+
+    local baseColor = PB.GetRingColor(baseState)
 
     if isHealthSecret then
         local useCurve, overlayAlpha, beaconAlpha = PB.EvaluateSecretLowHealthAlphas(baseAlpha)
         if useCurve then
-            return baseState, baseColor, baseAlpha, false, true, overlayAlpha, beaconAlpha
+            return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, true, overlayAlpha, beaconAlpha
         end
     end
 
-    return baseState, baseColor, baseAlpha, false, false, nil, nil
+    return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, false, nil, nil
 end
 
 function PB.IsPetPhaseShifted()
@@ -725,14 +954,7 @@ function PB.IsPetIdleInCombat(isPassive, isCC)
         return false
     end
 
-    local inCombat = (InCombatLockdown and InCombatLockdown()) or false
-    if not inCombat and UnitAffectingCombat then
-        local ok, combat = pcall(UnitAffectingCombat, "player")
-        if ok and IsSafeValue(combat) and combat then
-            inCombat = true
-        end
-    end
-    if not inCombat then
+    if not PB.IsPlayerInCombat() then
         PB.petIdleSince = nil
         return false
     end

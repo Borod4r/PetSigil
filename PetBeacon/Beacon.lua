@@ -291,7 +291,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f:SetFrameLevel(baseLevel)
     f:EnableMouse(false)
 
-    -- Soft outer pulse halo for urgent alerts (Passive Red / non-secret Low Health Amber)
+    -- Soft outer pulse halo for urgent alerts (Passive in combat / non-secret Low Health)
     local pulse = f:CreateTexture(nil, "BACKGROUND", nil, -1)
     pulse:SetPoint("CENTER", f, "CENTER", 0, 0)
     pulse:SetColorTexture(1, 0.2, 0.2, 0)
@@ -299,11 +299,11 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     ApplyCircleMask(f, pulse)
     local pulseGroup = CreatePulseAnimationGroup(pulse)
 
-    -- Curve-driven Low Health pulse layer (sits behind bodyLayer so halo never covers icon)
-    local lowHealthColor = PB.RING_COLORS.LOW_HEALTH
+    -- Curve-driven Low Health pulse layer (above base pulse, behind bodyLayer so halo never covers icon)
+    local lowHealthColor = PB.GetRingColor(PB.STATES.LOW_HEALTH)
     local lowHealthPulseFrame = CreateFrame("Frame", nil, f)
     lowHealthPulseFrame:SetAllPoints(f)
-    lowHealthPulseFrame:SetFrameLevel(baseLevel)
+    lowHealthPulseFrame:SetFrameLevel(baseLevel + 1)
     lowHealthPulseFrame:EnableMouse(false)
     lowHealthPulseFrame:SetAlpha(0)
 
@@ -317,7 +317,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     -- Foreground body layer ensures both pulse halos always render behind the ring and icon
     local bodyLayer = CreateFrame("Frame", nil, f)
     bodyLayer:SetAllPoints(f)
-    bodyLayer:SetFrameLevel(baseLevel + 1)
+    bodyLayer:SetFrameLevel(baseLevel + 2)
     bodyLayer:EnableMouse(false)
 
     -- Outer dark outline for high contrast over bright spell effects and terrain
@@ -327,12 +327,13 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     ApplyCircleMask(bodyLayer, outline)
 
     -- Base status color ring
+    local normalColor = PB.GetRingColor(PB.STATES.NORMAL)
     local ring = bodyLayer:CreateTexture(nil, "BORDER", nil, 0)
     ring:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
-    ring:SetColorTexture(0.68, 0.36, 0.98, 1.0)
+    ring:SetColorTexture(normalColor.r, normalColor.g, normalColor.b, 1.0)
     ApplyCircleMask(bodyLayer, ring)
 
-    -- Curve-driven Low Health amber ring overlay (accepts secret alpha from UnitHealthPercent)
+    -- Curve-driven Low Health ring overlay (accepts secret alpha from UnitHealthPercent)
     local lowHealthRing = bodyLayer:CreateTexture(nil, "BORDER", nil, 1)
     lowHealthRing:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
     lowHealthRing:SetColorTexture(lowHealthColor.r, lowHealthColor.g, lowHealthColor.b, 1.0)
@@ -353,7 +354,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
 
     -- Top-Right plain-color corner badge overlay (Pet CC'd / Idle in Combat)
     local badgeFrame = CreateFrame("Frame", nil, bodyLayer)
-    badgeFrame:SetFrameLevel(baseLevel + 2)
+    badgeFrame:SetFrameLevel(baseLevel + 3)
     badgeFrame:EnableMouse(false)
     badgeFrame:Hide()
 
@@ -362,9 +363,10 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     badgeOutline:SetColorTexture(0.04, 0.03, 0.06, 0.95)
     ApplyCircleMask(badgeFrame, badgeOutline)
 
+    local ccColor = PB.GetBadgeColor(PB.BADGES.CC)
     local badgeDot = badgeFrame:CreateTexture(nil, "ARTWORK", nil, 0)
     badgeDot:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
-    badgeDot:SetColorTexture(0.22, 0.85, 1.00, 1.0)
+    badgeDot:SetColorTexture(ccColor.r, ccColor.g, ccColor.b, 1.0)
     ApplyCircleMask(badgeFrame, badgeDot)
 
     f.pulse = pulse
@@ -410,7 +412,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     end
 
     function f:ApplyBadge(badgeType)
-        local color = badgeType and PB.BADGE_COLORS[badgeType]
+        local color = badgeType and PB.GetBadgeColor(badgeType)
         if not color then
             self.badgeFrame:Hide()
             return
@@ -446,12 +448,25 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     function f:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
         self.ring:SetColorTexture(color.r, color.g, color.b, 1.0)
 
-        if useSecretLowHealth then
+        if shouldPulse then
+            self.pulse:SetColorTexture(color.r, color.g, color.b, 0.75)
+            self.pulse:Show()
+            if not self._isPulsing then
+                self._isPulsing = true
+                self.pulseGroup:Play()
+            end
+        else
             if self._isPulsing then
                 self._isPulsing = false
                 self.pulseGroup:Stop()
             end
             self.pulse:Hide()
+        end
+
+        if useSecretLowHealth then
+            local lhColor = PB.GetRingColor(PB.STATES.LOW_HEALTH)
+            self.lowHealthRing:SetColorTexture(lhColor.r, lhColor.g, lhColor.b, 1.0)
+            self.lowHealthPulse:SetColorTexture(lhColor.r, lhColor.g, lhColor.b, 0.75)
 
             local okRing = pcall(self.lowHealthRing.SetAlpha, self.lowHealthRing, secretOverlayAlpha)
             local okPulse = pcall(self.lowHealthPulseFrame.SetAlpha, self.lowHealthPulseFrame, secretOverlayAlpha)
@@ -477,21 +492,6 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         end
 
         self:SetAlpha(alpha)
-
-        if shouldPulse then
-            self.pulse:SetColorTexture(color.r, color.g, color.b, 0.75)
-            self.pulse:Show()
-            if not self._isPulsing then
-                self._isPulsing = true
-                self.pulseGroup:Play()
-            end
-        else
-            if self._isPulsing then
-                self._isPulsing = false
-                self.pulseGroup:Stop()
-            end
-            self.pulse:Hide()
-        end
     end
 
     function f:StopPulse()
@@ -590,10 +590,10 @@ function PB.RefreshBeacon(forceLayout)
     local texturePath, texCoords = PB.GetBeaconIconInfo(false)
     beacon:ApplyIcon(texturePath, texCoords)
 
-    local stateKey, color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
+    local _, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha = PB.EvaluatePetState()
     beacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
 
-    local badgeType = PB.EvaluatePetBadge(stateKey == PB.STATES.PASSIVE)
+    local badgeType = PB.EvaluatePetBadge(PB.IsPetPassive())
     beacon:ApplyBadge(badgeType)
 
     if forceLayout or anchoredPlate ~= plate or anchoredOffsetX ~= db.offsetX or anchoredOffsetY ~= db.offsetY then
