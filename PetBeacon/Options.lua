@@ -68,14 +68,14 @@ local BADGE_SWATCH_DEFS = {
         key = PB.BADGES.CC,
         previewKey = "CC",
         label = "Pet CC'd",
-        tooltip = "Top-right corner dot when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
+        tooltip = "Top-right corner spiral badge when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
     },
     {
         group = "badge",
         key = PB.BADGES.IDLE,
         previewKey = "IDLE",
         label = "Idle in Combat",
-        tooltip = "Top-right corner dot when you are in combat and your demon has no target for 2 seconds.",
+        tooltip = "Top-right corner clock badge when you are in combat and your demon has no target for 2 seconds.",
     },
 }
 
@@ -404,6 +404,17 @@ local function OpenColorPicker(entry)
     end
 end
 
+local function ApplySwatchCircleMask(frame, texture)
+    if not frame.CreateMaskTexture then
+        return nil
+    end
+    local mask = frame:CreateMaskTexture()
+    mask:SetTexture(PB.CIRCLE_MASK_PATH, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(texture)
+    texture:AddMaskTexture(mask)
+    return mask
+end
+
 local function CreateColorSwatchRow(parent, entry)
     local row = CreateFrame("Button", nil, parent)
     row:SetSize(235, 18)
@@ -416,10 +427,34 @@ local function CreateColorSwatchRow(parent, entry)
     swatch:SetSize(14, 14)
     swatch:SetPoint("LEFT", row, "LEFT", 2, 0)
 
-    local fill = swatch:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", swatch, "TOPLEFT", 1, -1)
-    fill:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -1, 1)
-    ApplyBorderTextures(swatch, 0.55, 0.55, 0.62, 0.95)
+    local fill
+    local badgeIcon = nil
+    if entry.group == "badge" then
+        local outline = swatch:CreateTexture(nil, "BACKGROUND", nil, 0)
+        outline:SetPoint("CENTER", swatch, "CENTER", 0, 0)
+        outline:SetSize(16, 16)
+        outline:SetColorTexture(0.04, 0.03, 0.06, 0.95)
+        ApplySwatchCircleMask(swatch, outline)
+
+        fill = swatch:CreateTexture(nil, "ARTWORK", nil, 0)
+        fill:SetPoint("CENTER", swatch, "CENTER", 0, 0)
+        fill:SetSize(14, 14)
+        ApplySwatchCircleMask(swatch, fill)
+
+        local iconPath = PB.GetBadgeIconPath(entry.key)
+        if iconPath then
+            badgeIcon = swatch:CreateTexture(nil, "ARTWORK", nil, 1)
+            badgeIcon:SetPoint("CENTER", swatch, "CENTER", 0, 0)
+            badgeIcon:SetSize(14, 14)
+            badgeIcon:SetTexture(iconPath)
+            badgeIcon:SetTexCoord(0, 1, 0, 1)
+        end
+    else
+        fill = swatch:CreateTexture(nil, "ARTWORK")
+        fill:SetPoint("TOPLEFT", swatch, "TOPLEFT", 1, -1)
+        fill:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -1, 1)
+        ApplyBorderTextures(swatch, 0.55, 0.55, 0.62, 0.95)
+    end
 
     local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", swatch, "RIGHT", 7, 0)
@@ -453,6 +488,7 @@ local function CreateColorSwatchRow(parent, entry)
 
     row.entry = entry
     row.fill = fill
+    row.badgeIcon = badgeIcon
     colorSwatches[#colorSwatches + 1] = row
     return row
 end
@@ -463,6 +499,10 @@ function PB.RefreshColorSwatches()
         local color = GetSwatchColor(row.entry)
         if color then
             row.fill:SetColorTexture(color.r, color.g, color.b, 1.0)
+            if row.badgeIcon then
+                local ink = PB.GetBadgeIconColor(color)
+                row.badgeIcon:SetVertexColor(ink.r, ink.g, ink.b, 1.0)
+            end
         end
     end
 end
@@ -748,7 +788,7 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show CC Badge", 1, 1, 1)
         GameTooltip:AddLine(
-            "Displays a solid top-right corner badge (default cyan) when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
+            "Displays a top-right spiral corner badge (default cyan) when your demon is stunned, feared, banished, or otherwise crowd-controlled.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()
@@ -779,7 +819,7 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Show Idle in Combat Badge", 1, 1, 1)
         GameTooltip:AddLine(
-            "Displays a solid top-right corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.",
+            "Displays a top-right clock corner badge (default yellow) when you are in combat and your demon has no target for 2 seconds. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()

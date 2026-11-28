@@ -352,7 +352,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     icon:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
     ApplyCircleMask(bodyLayer, icon)
 
-    -- Top-Right plain-color corner badge overlay (Pet CC'd / Idle in Combat)
+    -- Top-Right circular corner badge overlay with auto-contrast glyph (Pet CC'd / Idle in Combat)
     local badgeFrame = CreateFrame("Frame", nil, bodyLayer)
     badgeFrame:SetFrameLevel(baseLevel + 3)
     badgeFrame:EnableMouse(false)
@@ -369,6 +369,11 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     badgeDot:SetColorTexture(ccColor.r, ccColor.g, ccColor.b, 1.0)
     ApplyCircleMask(badgeFrame, badgeDot)
 
+    local badgeIcon = badgeFrame:CreateTexture(nil, "ARTWORK", nil, 1)
+    badgeIcon:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
+    badgeIcon:SetTexCoord(0, 1, 0, 1)
+    badgeIcon:Hide()
+
     f.pulse = pulse
     f.pulseGroup = pulseGroup
     f.lowHealthPulseFrame = lowHealthPulseFrame
@@ -383,6 +388,10 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f.badgeFrame = badgeFrame
     f.badgeOutline = badgeOutline
     f.badgeDot = badgeDot
+    f.badgeIcon = badgeIcon
+    f._badgeSize = 0
+    f._lastBadgeTexture = nil
+    f._currentBadgeType = PB.BADGES.NONE
     f._isPulsing = false
     f._isLowHealthPulsing = false
 
@@ -400,25 +409,47 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self.innerRim:SetSize(innerDiameter + 2, innerDiameter + 2)
         self.icon:SetSize(innerDiameter, innerDiameter)
 
-        local badgeSize = math.max(8, math.min(18, math.floor(d * 0.34 + 0.5)))
+        local badgeSize = math.max(10, math.min(24, math.floor(d * 0.44 + 0.5)))
         local outlinePad = (badgeSize >= 14) and 4 or 3
-        local badgeInset = math.floor(d * 0.14 + 0.5)
+        local badgeInset = math.floor(d * 0.12 + 0.5)
 
+        self._badgeSize = badgeSize
         self.badgeFrame:SetSize(badgeSize, badgeSize)
         self.badgeFrame:ClearAllPoints()
         self.badgeFrame:SetPoint("CENTER", self, "TOPRIGHT", -badgeInset, -badgeInset)
         self.badgeOutline:SetSize(badgeSize + outlinePad, badgeSize + outlinePad)
         self.badgeDot:SetSize(badgeSize, badgeSize)
+        self.badgeIcon:SetSize(badgeSize, badgeSize)
+
+        if self._currentBadgeType and self._currentBadgeType ~= PB.BADGES.NONE then
+            self:ApplyBadge(self._currentBadgeType)
+        end
     end
 
     function f:ApplyBadge(badgeType)
+        self._currentBadgeType = badgeType or PB.BADGES.NONE
         local color = badgeType and PB.GetBadgeColor(badgeType)
         if not color then
+            self.badgeIcon:Hide()
             self.badgeFrame:Hide()
             return
         end
 
         self.badgeDot:SetColorTexture(color.r, color.g, color.b, 1.0)
+
+        local iconPath = PB.GetBadgeIconPath(badgeType)
+        if iconPath and (self._badgeSize or 0) >= (PB.BADGE_ICON_MIN_SIZE or 12) then
+            if self._lastBadgeTexture ~= iconPath then
+                self.badgeIcon:SetTexture(iconPath)
+                self._lastBadgeTexture = iconPath
+            end
+            local ink = PB.GetBadgeIconColor(color)
+            self.badgeIcon:SetVertexColor(ink.r, ink.g, ink.b, 1.0)
+            self.badgeIcon:Show()
+        else
+            self.badgeIcon:Hide()
+        end
+
         self.badgeFrame:Show()
     end
 

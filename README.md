@@ -23,9 +23,9 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
 
   - **Out of Range Modifier:** When your demon moves beyond ~28 yd (hybrid combat-safe check), any non-urgent static ring (**Normal**, **Attacking**, or **Passive** out of combat / Phase-Shifted) dims to `55%` opacity while preserving its active status color. Urgent pulsing alerts (**Low Health** and **Passive in combat**) stay at `100%` opacity.
 
-- **Top-Right Combat & CC Corner Badges:** Proportionally scaled plain-color circular dot with a dark contrast outline at the beacon's top-right edge that stacks cleanly with the status rings (so CC or Idle alerts remain readable alongside Low Health, Attacking, or Out of Range):
-  - **Pet CC'd (Default Cyan `#38D9FF` Dot):** Displays when your demon is stunned, feared, banished, polymorphed, or otherwise crowd-controlled. Overrides the Idle badge.
-  - **Idle in Combat (Default Yellow `#FFD629` Dot):** Displays when you are in combat and your demon has no target / isn't attacking for `2 seconds`. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.
+- **Top-Right Combat & CC Corner Badges:** Proportionally scaled circular badge (`~44%` of beacon diameter, clamped to `10–24 px`) with a dark contrast outline and minimalist monochrome glyph at the beacon's top-right edge that stacks cleanly with the status rings (so CC or Idle alerts remain readable alongside Low Health, Attacking, or Out of Range). The inner icon automatically switches between dark ink (`#0A0810`) on bright badge fills and white (`#FFFFFF`) on dark fills for contrast, and falls back to a plain colored dot on tiny beacons (`badge < 12 px`):
+  - **Pet CC'd (Default Cyan `#38D9FF` Spiral Badge):** Displays a bold spiral icon when your demon is stunned, feared, banished, polymorphed, or otherwise crowd-controlled. Overrides the Idle badge.
+  - **Idle in Combat (Default Yellow `#FFD629` Clock Badge):** Displays minimalist clock hands (using the circular badge itself as the clock face) when you are in combat and your demon has no target / isn't attacking for `2 seconds`. Automatically suppressed while Passive, CC'd, or on a Phase-Shifted Imp.
 - **Own-Pet Nameplate Hiding & EllesmereUI Compatibility:** Enabled by default (**Hide Own Pet Nameplate**), cleanly suppresses only your own demon's nameplate—supporting Blizzard Default, **EllesmereUI Nameplates** (both Health-Bar and Name-Only modes), and other nameplate addons—so only PetBeacon shows (even while targeted). Automatically restores pooled/recycled frames on unit removal, pet dismissal, or disable, and never alters client CVars or other units' nameplates.
 - **Automatic Lifecycle Handling:** Cleanly appears and hides across summoning, dismissing, enslaving, mounting, flight paths, pet death, and zone transitions.
 
@@ -40,7 +40,10 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
    ├── Core.lua
    ├── Beacon.lua
    ├── Options.lua
-   └── Events.lua
+   ├── Events.lua
+   └── Textures/
+       ├── BadgeCC.tga
+       └── BadgeIdle.tga
    ```
 2. Restart the game or run `/reload`.
 3. Ensure **Friendly Nameplates** (and Friendly Pet/Minion Nameplates) are enabled in WoW's interface options (default keybind: `Shift+V`).
@@ -60,8 +63,8 @@ All changes apply immediately in real time and persist in `PetBeaconDB` (account
 | :--- | :--- | :--- | :--- | :--- |
 | **Enable PetBeacon** | Checkbox | Checked | On / Off | Globally enables or disables the world-space pet beacon (unchecking also restores your pet's nameplate). |
 | **Hide Own Pet Nameplate** | Checkbox | Checked | On / Off | Hides your own pet's Blizzard or EllesmereUI nameplate while PetBeacon is enabled so only the beacon appears. |
-| **Show CC Badge** | Checkbox | Checked | On / Off | Displays a solid top-right corner badge (default cyan) when your demon is crowd-controlled. |
-| **Show Idle in Combat Badge** | Checkbox | Checked | On / Off | Displays a solid top-right corner badge (default yellow) when you are in combat and your demon is idle for `2 seconds` (ignored while Passive, CC'd, or Phase-Shifted). |
+| **Show CC Badge** | Checkbox | Checked | On / Off | Displays a top-right spiral corner badge (default cyan) when your demon is crowd-controlled. |
+| **Show Idle in Combat Badge** | Checkbox | Checked | On / Off | Displays a top-right clock corner badge (default yellow) when you are in combat and your demon is idle for `2 seconds` (ignored while Passive, CC'd, or Phase-Shifted). |
 | **Icon Style** | Dropdown | `Active Demon` | `Active Demon`, `Static Marker` | Switches between the active demon's summon icon and the static Warlock crest. |
 | **Beacon Size** | Slider | `34 px` | `16 px` – `64 px` (step `1`) | Sets the diameter of the circular beacon. |
 | **Vertical Offset (Y)** | Slider | `12 px` | `-50 px` – `100 px` (step `1`) | Adjusts vertical distance above the pet's nameplate anchor. |
@@ -69,7 +72,7 @@ All changes apply immediately in real time and persist in `PetBeaconDB` (account
 | **Normal Opacity** | Slider | `95%` | `20%` – `100%` (step `5%`) | Sets beacon opacity during normal non-urgent static states. |
 | **Low Health Alert** | Slider | `35%` | `0%` – `90%` (step `5%`) | Triggers the pulsing Low Health ring (default Amber) below this HP% (`0%` disables). |
 | **Preview / Cycle State** | Toggle & Cycle Buttons | Off (`Live`) | `Live`, `Normal / Assist`, `Attacking`, `Out of Range`, `Low Health`, `Passive`, `Passive (Combat)`, `CC'd`, `Idle` | Displays an unobstructed preview inside the Options panel (dimming the mock nameplate with a `(Hidden)` label when **Hide Own Pet Nameplate** is checked) and lets you cycle through all ring and corner badge states; automatically resets to Off (`Live`) when the Options window closes. |
-| **Ring & Badge Colors** | Clickable Swatches + `Reset Colors` | Amber / Red / Gray / Violet; Cyan / Yellow | Native WoW Color Picker | Interactive legend below Live Preview for customizing all 4 ring colors and 2 corner badge colors with live preview updates; **Reset Colors** (or native **Defaults**) restores factory colors. |
+| **Ring & Badge Colors** | Clickable Swatches + `Reset Colors` | Amber / Red / Gray / Violet; Cyan / Yellow | Native WoW Color Picker | Interactive legend below Live Preview for customizing all 4 ring colors and 2 circular icon-badge colors (with live auto-contrast icon tinting) alongside Live Preview updates; **Reset Colors** (or native **Defaults**) restores factory colors. |
 
 The Options panel also displays a live status banner indicating whether Friendly Nameplates (and Friendly Pet/Minion Nameplates) are active or restricted by an instance, detects **EllesmereUI Nameplates** (`EllesmereUINameplates`) when loaded, and tailors setup guidance accordingly.
 
@@ -79,10 +82,11 @@ The Options panel also displays a live status banner indicating whether Friendly
 
 Load order defined in `PetBeacon/PetBeacon.toc` (foundation → presentation → wiring):
 
-1. `Core.lua` — Account-wide `PetBeaconDB` initialization/defaults (including customizable ring and badge colors), demon icon resolution, Low-HP/Attacking/combat-aware Passive/range state evaluation, CC & Idle-in-Combat badge detection (with Phase Shift check and `2s` grace timer), EllesmereUI detection, and nameplate CVar status helpers.
-2. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, layered alert pulse animations (supporting dynamic custom colors and secret-value Low Health overlays), top-right corner badge overlay, `UIParent`-parented nameplate anchoring, and safe own-pet nameplate suppression/restoration (including `NamePlateDriverFrame` hooks).
-3. `Options.lua` — Native **Options → Addons → PetBeacon** panel, checkboxes/sliders/dropdown controls, embedded live preview stage with state cycling (and hidden-plate ghost preview), interactive color swatch pickers with **Reset Colors**, EllesmereUI-aware status banner, and **Defaults** callback.
+1. `Core.lua` — Account-wide `PetBeaconDB` initialization/defaults (including customizable ring and badge colors), badge icon texture paths and relative-luminance auto-contrast helper, demon icon resolution, Low-HP/Attacking/combat-aware Passive/range state evaluation, CC & Idle-in-Combat badge detection (with Phase Shift check and `2s` grace timer), EllesmereUI detection, and nameplate CVar status helpers.
+2. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, layered alert pulse animations (supporting dynamic custom colors and secret-value Low Health overlays), top-right circular icon-badge overlay (with tiny-beacon plain-dot fallback), `UIParent`-parented nameplate anchoring, and safe own-pet nameplate suppression/restoration (including `NamePlateDriverFrame` hooks).
+3. `Options.lua` — Native **Options → Addons → PetBeacon** panel, checkboxes/sliders/dropdown controls, embedded live preview stage with state cycling (and hidden-plate ghost preview), interactive color swatch pickers (with circular spiral/clock badge previews and **Reset Colors**), EllesmereUI-aware status banner, and **Defaults** callback.
 4. `Events.lua` — Warlock class gate, event dispatcher (including pet aura/target, `PET_ATTACK_START`/`PET_ATTACK_STOP`, and target-change suppression sync), lightweight `0.15s` active-pet polling ticker, and `/pb` / `/petbeacon` slash commands.
+5. `Textures/` — Bundled 64×64 monochrome 32-bit `.tga` glyphs (`BadgeCC.tga` spiral and `BadgeIdle.tga` clock hands) tinted dynamically via `SetVertexColor`.
 
 ---
 

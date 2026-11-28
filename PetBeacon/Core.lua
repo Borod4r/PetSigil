@@ -53,6 +53,18 @@ PB.BADGE_COLORS = {
     IDLE = { r = 1.00, g = 0.84, b = 0.16 },
 }
 
+local BADGE_TEXTURE_PREFIX = "Interface\\AddOns\\" .. addonName .. "\\Textures\\"
+
+PB.BADGE_ICONS = {
+    CC = BADGE_TEXTURE_PREFIX .. "BadgeCC.tga",
+    IDLE = BADGE_TEXTURE_PREFIX .. "BadgeIdle.tga",
+}
+
+PB.BADGE_ICON_MIN_SIZE = 12
+
+local BADGE_INK_DARK = { r = 0.04, g = 0.03, b = 0.06 }
+local BADGE_INK_LIGHT = { r = 1.00, g = 1.00, b = 1.00 }
+
 PB.OUT_OF_RANGE_ALPHA = 0.55
 PB.IDLE_GRACE_SECONDS = 2.0
 
@@ -337,6 +349,31 @@ function PB.GetBadgeColor(badgeKey)
         return saved
     end
     return PB.BADGE_COLORS[badgeKey]
+end
+
+function PB.GetBadgeIconPath(badgeKey)
+    return PB.BADGE_ICONS[badgeKey]
+end
+
+local function LinearizeSRGB(channel)
+    local c = ClampChannel(channel, 0)
+    if c <= 0.04045 then
+        return c / 12.92
+    end
+    return ((c + 0.055) / 1.055) ^ 2.4
+end
+
+function PB.GetBadgeIconColor(fillColor)
+    if not fillColor then
+        return BADGE_INK_DARK
+    end
+    local luminance = (0.2126 * LinearizeSRGB(fillColor.r))
+        + (0.7152 * LinearizeSRGB(fillColor.g))
+        + (0.0722 * LinearizeSRGB(fillColor.b))
+    if luminance > 0.25 then
+        return BADGE_INK_DARK
+    end
+    return BADGE_INK_LIGHT
 end
 
 function PB.IsPlayerWarlock()
