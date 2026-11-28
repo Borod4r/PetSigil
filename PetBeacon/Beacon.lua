@@ -251,12 +251,41 @@ function PB.InstallNamePlateDriverHooks()
     end
 end
 
-local PULSE_DURATION = 1.05
-local PULSE_PEAK_FRACTION = 0.16
-local PULSE_GLOW_END_FRACTION = 0.65
-local PULSE_HALO_START_ALPHA = 0.30
-local PULSE_HALO_MAX_ALPHA = 0.88
-local PULSE_GLOW_MAX_ALPHA = 0.35
+local PULSE_PROFILE_URGENT = {
+    duration = 1.05,
+    peakFraction = 0.16,
+    glowEndFraction = 0.65,
+    haloStartAlpha = 0.30,
+    haloMaxAlpha = 0.88,
+    glowMaxAlpha = 0.35,
+    expandRatio = 0.56,
+    expandMin = 14,
+    basePad = 2,
+}
+
+local PULSE_PROFILE_TRANSITION = {
+    duration = 0.58,
+    peakFraction = 0.18,
+    glowEndFraction = 0.62,
+    haloStartAlpha = 0.24,
+    haloMaxAlpha = 0.72,
+    glowMaxAlpha = 0.26,
+    expandRatio = 0.44,
+    expandMin = 11,
+    basePad = 2,
+}
+
+local PULSE_PROFILE_BADGE = {
+    duration = 0.55,
+    peakFraction = 0.18,
+    glowEndFraction = 0,
+    haloStartAlpha = 0.32,
+    haloMaxAlpha = 0.82,
+    glowMaxAlpha = 0,
+    expandRatio = 0.85,
+    expandMin = 10,
+    basePad = 2,
+}
 
 local function ApplyCircleMask(frame, texture, useCenterAnchor)
     if not frame.CreateMaskTexture then
@@ -284,43 +313,52 @@ local function SetTextureColorCached(texture, color)
 end
 
 -- Drives both the expanding outer circular halo (updating texture + mask layout sizes in lockstep
--- so MaskTexture never clips a Scale animation) and a synchronized additive highlight on the ring.
-local function CreatePulseController(widget, pulseLayer, pulseTexture, pulseMask, ringGlow)
+-- so MaskTexture never clips a Scale animation) and an optional synchronized additive ring highlight.
+-- Supports continuous looping (urgent alerts) and single one-shot pulses (state/badge transitions).
+local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, pulseMask, ringGlow, defaultProfile)
+    local fallbackProfile = defaultProfile or PULSE_PROFILE_URGENT
     local ctrl = {
         phase = 0,
         active = false,
+        loop = false,
+        profile = fallbackProfile,
     }
 
     local function ApplyFrame()
-        local d = widget._diameter or PB.DEFAULTS.size
-        local p = ctrl.phase / PULSE_DURATION
-        if p < 0 or p >= 1 then
+        local prof = ctrl.profile or fallbackProfile
+        local d = getBaseDiameter() or PB.DEFAULTS.size
+        local p = ctrl.phase / prof.duration
+        if p < 0 then
             p = 0
+        elseif p > 1 then
+            p = 1
         end
 
         local inv = 1 - p
         local easeOut = 1 - (inv * inv)
-        local baseSize = d + 2
-        local expandPx = math.max(14, math.floor(d * 0.56 + 0.5))
+        local baseSize = d + (prof.basePad or 2)
+        local expandPx = math.max(prof.expandMin, math.floor(d * prof.expandRatio + 0.5))
         local curSize = baseSize + (expandPx * easeOut)
 
         local haloAlpha
-        if p < PULSE_PEAK_FRACTION then
-            local rise = p / PULSE_PEAK_FRACTION
-            haloAlpha = PULSE_HALO_START_ALPHA + ((PULSE_HALO_MAX_ALPHA - PULSE_HALO_START_ALPHA) * rise)
+        if p < prof.peakFraction then
+            local rise = p / prof.peakFraction
+            haloAlpha = prof.haloStartAlpha + ((prof.haloMaxAlpha - prof.haloStartAlpha) * rise)
         else
-            local fall = (p - PULSE_PEAK_FRACTION) / (1 - PULSE_PEAK_FRACTION)
+            local fall = (p - prof.peakFraction) / (1 - prof.peakFraction)
             local rem = 1 - fall
-            haloAlpha = PULSE_HALO_MAX_ALPHA * (rem * rem)
+            haloAlpha = prof.haloMaxAlpha * (rem * rem)
         end
 
         local glowAlpha = 0
-        if p < PULSE_PEAK_FRACTION then
-            glowAlpha = PULSE_GLOW_MAX_ALPHA * (p / PULSE_PEAK_FRACTION)
-        elseif p < PULSE_GLOW_END_FRACTION then
-            local fall = (p - PULSE_PEAK_FRACTION) / (PULSE_GLOW_END_FRACTION - PULSE_PEAK_FRACTION)
-            local rem = 1 - fall
-            glowAlpha = PULSE_GLOW_MAX_ALPHA * (rem * rem)
+        if ringGlow and prof.glowMaxAlpha and prof.glowMaxAlpha > 0 then
+            if p < prof.peakFraction then
+                glowAlpha = prof.glowMaxAlpha * (p / prof.peakFraction)
+            elseif p < prof.glowEndFraction then
+                local fall = (p - prof.peakFraction) / (prof.glowEndFraction - prof.peakFraction)
+                local rem = 1 - fall
+                glowAlpha = prof.glowMaxAlpha * (rem * rem)
+            end
         end
 
         pulseTexture:SetSize(curSize, curSize)
@@ -337,14 +375,22 @@ local function CreatePulseController(widget, pulseLayer, pulseTexture, pulseMask
         if not ctrl.active then
             return
         end
+        local prof = ctrl.profile or fallbackProfile
         if elapsed and elapsed > 0 then
-            ctrl.phase = (ctrl.phase + elapsed) % PULSE_DURATION
+            ctrl.phase = ctrl.phase + elapsed
+            if ctrl.loop then
+                ctrl.phase = ctrl.phase % prof.duration
+            elseif ctrl.phase >= prof.duration then
+                ctrl:Stop()
+                return
+            end
         end
         ApplyFrame()
     end
 
     function ctrl:ApplyRestingSize()
-        local baseSize = (widget._diameter or PB.DEFAULTS.size) + 2
+        local prof = self.profile or fallbackProfile
+        local baseSize = (getBaseDiameter() or PB.DEFAULTS.size) + (prof.basePad or 2)
         pulseTexture:SetSize(baseSize, baseSize)
         if pulseMask then
             pulseMask:SetSize(baseSize, baseSize)
@@ -359,28 +405,64 @@ local function CreatePulseController(widget, pulseLayer, pulseTexture, pulseMask
         end
     end
 
-    function ctrl:Start()
-        if self.active then
+    function ctrl:IsLooping()
+        return self.active and self.loop
+    end
+
+    function ctrl:IsOneShot()
+        return self.active and not self.loop
+    end
+
+    function ctrl:Start(profile)
+        local targetProfile = profile or fallbackProfile
+        if self.active and self.loop and self.profile == targetProfile then
             if not pulseLayer:IsShown() then
                 pulseLayer:Show()
             end
-            if ringGlow and not ringGlow:IsShown() then
+            if ringGlow and targetProfile.glowMaxAlpha and targetProfile.glowMaxAlpha > 0 and not ringGlow:IsShown() then
                 ringGlow:Show()
             end
             return
         end
         self.active = true
+        self.loop = true
+        self.profile = targetProfile
         self.phase = 0
         ApplyFrame()
         pulseLayer:Show()
         if ringGlow then
-            ringGlow:Show()
+            if targetProfile.glowMaxAlpha and targetProfile.glowMaxAlpha > 0 then
+                ringGlow:Show()
+            else
+                ringGlow:SetAlpha(0)
+                ringGlow:Hide()
+            end
+        end
+        pulseLayer:SetScript("OnUpdate", OnUpdate)
+    end
+
+    function ctrl:PlayOnce(profile)
+        local targetProfile = profile or fallbackProfile
+        self.active = true
+        self.loop = false
+        self.profile = targetProfile
+        self.phase = 0
+        ApplyFrame()
+        pulseLayer:Show()
+        if ringGlow then
+            if targetProfile.glowMaxAlpha and targetProfile.glowMaxAlpha > 0 then
+                ringGlow:Show()
+            else
+                ringGlow:SetAlpha(0)
+                ringGlow:Hide()
+            end
         end
         pulseLayer:SetScript("OnUpdate", OnUpdate)
     end
 
     function ctrl:Stop()
         self.active = false
+        self.loop = false
         self.phase = 0
         pulseLayer:SetScript("OnUpdate", nil)
         pulseLayer:SetAlpha(0)
@@ -504,18 +586,32 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     icon:SetPoint("CENTER", iconLayer, "CENTER", 0, 0)
     ApplyCircleMask(iconLayer, icon)
 
+    -- Dedicated mini pulse halo behind the corner badge (independent of main ring/Low Health pulsing)
+    local ccColor = PB.GetBadgeColor(PB.BADGES.CC)
+    local badgePulseLayer = CreateFrame("Frame", nil, iconLayer)
+    badgePulseLayer:SetFrameLevel(baseLevel + 5)
+    badgePulseLayer:EnableMouse(false)
+    badgePulseLayer:SetAlpha(0)
+    badgePulseLayer:Hide()
+
+    local badgePulse = badgePulseLayer:CreateTexture(nil, "BACKGROUND", nil, -1)
+    badgePulse:SetPoint("CENTER", badgePulseLayer, "CENTER", 0, 0)
+    SetTextureColorCached(badgePulse, ccColor)
+    local badgePulseMask = ApplyCircleMask(badgePulseLayer, badgePulse, true)
+
     -- Top-Right circular corner badge overlay with auto-contrast glyph (Pet CC'd / Idle in Combat)
     local badgeFrame = CreateFrame("Frame", nil, iconLayer)
-    badgeFrame:SetFrameLevel(baseLevel + 5)
+    badgeFrame:SetFrameLevel(baseLevel + 6)
     badgeFrame:EnableMouse(false)
     badgeFrame:Hide()
+
+    badgePulseLayer:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
 
     local badgeOutline = badgeFrame:CreateTexture(nil, "BACKGROUND", nil, 0)
     badgeOutline:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
     badgeOutline:SetColorTexture(0.04, 0.03, 0.06, 0.95)
     ApplyCircleMask(badgeFrame, badgeOutline)
 
-    local ccColor = PB.GetBadgeColor(PB.BADGES.CC)
     local badgeDot = badgeFrame:CreateTexture(nil, "ARTWORK", nil, 0)
     badgeDot:SetPoint("CENTER", badgeFrame, "CENTER", 0, 0)
     badgeDot:SetColorTexture(ccColor.r, ccColor.g, ccColor.b, 1.0)
@@ -543,6 +639,9 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f.iconLayer = iconLayer
     f.innerRim = innerRim
     f.icon = icon
+    f.badgePulseLayer = badgePulseLayer
+    f.badgePulse = badgePulse
+    f.badgePulseMask = badgePulseMask
     f.badgeFrame = badgeFrame
     f.badgeOutline = badgeOutline
     f.badgeDot = badgeDot
@@ -553,8 +652,19 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f._currentBadgeType = PB.BADGES.NONE
     f._isPulsing = false
     f._isLowHealthPulsing = false
-    f._pulseCtrl = CreatePulseController(f, pulseLayer, pulse, pulseMask, ringGlow)
-    f._lowHealthPulseCtrl = CreatePulseController(f, lowHealthPulseLayer, lowHealthPulse, lowHealthPulseMask, lowHealthRingGlow)
+    f._trackedVisible = false
+    f._lastRingState = nil
+    f._lastBadgeType = nil
+    f._pendingAttackingLeave = nil
+    local function GetRingDiameter()
+        return f._diameter or PB.DEFAULTS.size
+    end
+    local function GetBadgeDiameter()
+        return (f._badgeSize and f._badgeSize > 0) and f._badgeSize or 14
+    end
+    f._pulseCtrl = CreatePulseController(GetRingDiameter, pulseLayer, pulse, pulseMask, ringGlow, PULSE_PROFILE_URGENT)
+    f._lowHealthPulseCtrl = CreatePulseController(GetRingDiameter, lowHealthPulseLayer, lowHealthPulse, lowHealthPulseMask, lowHealthRingGlow, PULSE_PROFILE_URGENT)
+    f._badgePulseCtrl = CreatePulseController(GetBadgeDiameter, badgePulseLayer, badgePulse, badgePulseMask, nil, PULSE_PROFILE_BADGE)
 
     function f:ApplySize(diameter)
         local d = math.max(16, math.min(64, math.floor((diameter or 34) + 0.5)))
@@ -581,9 +691,11 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self.badgeFrame:SetSize(badgeSize, badgeSize)
         self.badgeFrame:ClearAllPoints()
         self.badgeFrame:SetPoint("CENTER", self, "TOPRIGHT", -badgeInset, -badgeInset)
+        self.badgePulseLayer:SetSize(badgeSize, badgeSize)
         self.badgeOutline:SetSize(badgeSize + outlinePad, badgeSize + outlinePad)
         self.badgeDot:SetSize(badgeSize, badgeSize)
         self.badgeIcon:SetSize(badgeSize, badgeSize)
+        self._badgePulseCtrl:Refresh()
 
         if self._currentBadgeType and self._currentBadgeType ~= PB.BADGES.NONE then
             self:ApplyBadge(self._currentBadgeType)
@@ -594,12 +706,16 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self._currentBadgeType = badgeType or PB.BADGES.NONE
         local color = badgeType and PB.GetBadgeColor(badgeType)
         if not color then
+            self._badgePulseCtrl:Stop()
             self.badgeIcon:Hide()
             self.badgeFrame:Hide()
             return
         end
 
         self.badgeDot:SetColorTexture(color.r, color.g, color.b, 1.0)
+        if self._badgePulseCtrl:IsOneShot() then
+            SetTextureColorCached(self.badgePulse, color)
+        end
 
         local iconPath = PB.GetBadgeIconPath(badgeType)
         if iconPath and (self._badgeSize or 0) >= (PB.BADGE_ICON_MIN_SIZE or 12) then
@@ -643,19 +759,125 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self.lowHealthRingFrame:Hide()
     end
 
+    function f:TriggerRingTransitionPulse(color)
+        if not color or self._isPulsing then
+            return
+        end
+        SetTextureColorCached(self.pulse, color)
+        self._pulseCtrl:PlayOnce(PULSE_PROFILE_TRANSITION)
+    end
+
+    function f:TriggerBadgeTransitionPulse(color)
+        if not color then
+            return
+        end
+        SetTextureColorCached(self.badgePulse, color)
+        self._badgePulseCtrl:PlayOnce(PULSE_PROFILE_BADGE)
+    end
+
+    function f:ResetTransitionTracking()
+        self._trackedVisible = false
+        self._lastRingState = nil
+        self._lastBadgeType = nil
+        self._pendingAttackingLeave = nil
+    end
+
+    function f:UpdateTransitionPulses(stateKey, color, shouldPulse, isMounted, badgeType, allowTransitionPulse, useDebounce)
+        local normalizedBadge = badgeType or PB.BADGES.NONE
+
+        if not self._trackedVisible then
+            self._trackedVisible = true
+            self._lastRingState = stateKey
+            self._lastBadgeType = normalizedBadge
+            self._pendingAttackingLeave = nil
+            return
+        end
+
+        if isMounted or not allowTransitionPulse then
+            self._pendingAttackingLeave = nil
+            self._lastRingState = stateKey
+            self._lastBadgeType = normalizedBadge
+            if self._pulseCtrl:IsOneShot() then
+                self._pulseCtrl:Stop()
+            end
+            self._badgePulseCtrl:Stop()
+            return
+        end
+
+        -- Independent corner badge mini-halo on badge appearance (or IDLE <-> CC switch)
+        if normalizedBadge ~= self._lastBadgeType then
+            self._lastBadgeType = normalizedBadge
+            if normalizedBadge ~= PB.BADGES.NONE then
+                local badgeColor = PB.GetBadgeColor(normalizedBadge)
+                if badgeColor then
+                    self:TriggerBadgeTransitionPulse(badgeColor)
+                end
+            else
+                self._badgePulseCtrl:Stop()
+            end
+        end
+
+        -- Main ring transition pulse with optional debounce when leaving Attacking
+        local prevState = self._lastRingState
+        local now = GetTime and GetTime() or 0
+
+        if stateKey == prevState then
+            -- Returning to Attacking within the debounce window cancels both leave and re-enter pulses
+            self._pendingAttackingLeave = nil
+            return
+        end
+
+        if shouldPulse then
+            -- Entering a continuous urgent pulse state (Low Health / combat Passive) takes over immediately
+            self._pendingAttackingLeave = nil
+            self._lastRingState = stateKey
+            return
+        end
+
+        if useDebounce and prevState == PB.STATES.ATTACKING then
+            local debounce = PB.ATTACKING_LEAVE_DEBOUNCE_SECONDS or 0.25
+            local pending = self._pendingAttackingLeave
+            if not pending then
+                self._pendingAttackingLeave = {
+                    state = stateKey,
+                    fireAt = now + debounce,
+                }
+                return
+            end
+            if pending.state == stateKey then
+                if now < pending.fireAt then
+                    return
+                end
+                self._pendingAttackingLeave = nil
+                self._lastRingState = stateKey
+                self:TriggerRingTransitionPulse(color)
+                return
+            end
+            -- Player explicitly switched to a different stance (e.g., Defensive/Passive) during debounce
+            self._pendingAttackingLeave = nil
+            self._lastRingState = stateKey
+            self:TriggerRingTransitionPulse(color)
+            return
+        end
+
+        self._pendingAttackingLeave = nil
+        self._lastRingState = stateKey
+        self:TriggerRingTransitionPulse(color)
+    end
+
     function f:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
         SetTextureColorCached(self.ring, color)
 
         if shouldPulse then
             SetTextureColorCached(self.pulse, color)
-            if not self._isPulsing then
-                self._isPulsing = true
-            end
-            self._pulseCtrl:Start()
+            self._isPulsing = true
+            self._pulseCtrl:Start(PULSE_PROFILE_URGENT)
         else
             if self._isPulsing then
                 self._isPulsing = false
                 self._pulseCtrl:Stop()
+            elseif self._pulseCtrl:IsOneShot() then
+                SetTextureColorCached(self.pulse, color)
             end
         end
 
@@ -674,7 +896,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
                 if not self._isLowHealthPulsing then
                     self._isLowHealthPulsing = true
                 end
-                self._lowHealthPulseCtrl:Start()
+                self._lowHealthPulseCtrl:Start(PULSE_PROFILE_URGENT)
                 if not okSelf then
                     self:SetAlpha(alpha)
                 end
@@ -693,6 +915,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     function f:StopPulse()
         self._isPulsing = false
         self._pulseCtrl:Stop()
+        self._badgePulseCtrl:Stop()
         self:StopLowHealthOverlay()
     end
 
@@ -887,6 +1110,12 @@ function PB.ClearWorldPositionHistory()
     lastWorldY = nil
     hasLastWorldPos = false
     holdStartTime = nil
+end
+
+function PB.ResetBeaconTransitionTracking()
+    if worldBeacon then
+        worldBeacon:ResetTransitionTracking()
+    end
 end
 
 local function ApplyMoverBorder(frame, r, g, b, a)
@@ -1203,11 +1432,15 @@ local function UpdateBeaconVisuals(beacon, db, forceLayout)
     local texturePath, texCoords = PB.GetBeaconIconInfo(false)
     beacon:ApplyIcon(texturePath, texCoords)
 
-    local _, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, _, isPassive = PB.EvaluatePetState()
+    local stateKey, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, isMounted, isPassive = PB.EvaluatePetState()
     beacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
 
     local badgeType = PB.EvaluatePetBadge(isPassive)
     beacon:ApplyBadge(badgeType)
+
+    local allowTransitionPulse = (db.pulseOnStateChange ~= false)
+    local debounceAttackingLeave = PB.IsPetOrPlayerInCombat()
+    beacon:UpdateTransitionPulses(stateKey, color, shouldPulse, isMounted, badgeType, allowTransitionPulse, debounceAttackingLeave)
 end
 
 function PB.HideBeacon()
@@ -1217,6 +1450,7 @@ function PB.HideBeacon()
     ClearAnchorCache()
     SetDisplayMode("HIDDEN")
     if worldBeacon then
+        worldBeacon:ResetTransitionTracking()
         worldBeacon:StopPulse()
         worldBeacon:ApplyBadge(PB.BADGES.NONE)
         worldBeacon:Hide()

@@ -13,6 +13,7 @@ PB.DEFAULTS = {
     hidePetNameplate = true,
     showCCBadge = true,
     showIdleBadge = true,
+    pulseOnStateChange = true,
     fallbackEnabled = true,
     fallbackLocked = true,
     fallbackX = 0,
@@ -90,6 +91,7 @@ PB.OUT_OF_RANGE_ALPHA = 0.55
 PB.MOUNTED_ALPHA = 0.45
 PB.IDLE_GRACE_SECONDS = 2.0
 PB.DISMOUNT_SETTLE_SECONDS = 0.25
+PB.ATTACKING_LEAVE_DEBOUNCE_SECONDS = 0.25
 
 PB.SUPPORTED_CLASSES = {
     WARLOCK = true,

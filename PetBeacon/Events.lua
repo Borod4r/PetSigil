@@ -205,6 +205,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         PB.petIdleSince = nil
         if event == "PLAYER_ENTERING_WORLD" then
             PB.ClearWorldPositionHistory()
+            if PB.ResetBeaconTransitionTracking then
+                PB.ResetBeaconTransitionTracking()
+            end
         end
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()

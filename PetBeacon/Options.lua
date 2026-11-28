@@ -889,6 +889,7 @@ function PB.RefreshPreview()
     end
 
     if not PB.previewEnabled then
+        previewBeacon:ResetTransitionTracking()
         previewBeacon:StopPulse()
         previewBeacon:ApplyBadge(PB.BADGES.NONE)
         previewBeacon:Hide()
@@ -963,6 +964,7 @@ function PB.RefreshPreview()
     elseif mode.key == "MOUNTED" then
         color = PB.GetRingColor(PB.STATES.NORMAL)
         alpha = math.min(alpha, PB.MOUNTED_ALPHA)
+        isMounted = true
         labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "LOW_HEALTH" then
         stateKey = PB.STATES.LOW_HEALTH
@@ -1000,6 +1002,10 @@ function PB.RefreshPreview()
 
     previewBeacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
     previewBeacon:ApplyBadge(badgeType)
+    previewBeacon:UpdateTransitionPulses(stateKey, color, shouldPulse, isMounted, badgeType, db.pulseOnStateChange ~= false, false)
+    previewBeacon._previewColor = color
+    previewBeacon._previewBadge = badgeType
+    previewBeacon._previewMounted = isMounted
     if previewBeacon._appliedOffsetX ~= db.offsetX or previewBeacon._appliedOffsetY ~= db.offsetY then
         previewBeacon:ClearAllPoints()
         previewBeacon:SetPoint("BOTTOM", previewMockPlate, "TOP", db.offsetX, db.offsetY)
@@ -1056,6 +1062,9 @@ local function SyncDependentCheckboxLabels(enabled)
     end
     if controls.showIdleBadgeLabel then
         controls.showIdleBadgeLabel:SetFontObject(fontObj)
+    end
+    if controls.pulseOnStateChangeLabel then
+        controls.pulseOnStateChangeLabel:SetFontObject(fontObj)
     end
     if controls.fallbackEnabledLabel then
         controls.fallbackEnabledLabel:SetFontObject(fontObj)
@@ -1166,6 +1175,7 @@ function PB.RefreshOptionsUI()
     controls.hidePetNameplate:SetChecked(db.hidePetNameplate)
     controls.showCCBadge:SetChecked(db.showCCBadge)
     controls.showIdleBadge:SetChecked(db.showIdleBadge)
+    controls.pulseOnStateChange:SetChecked(db.pulseOnStateChange)
     if controls.fallbackEnabled then
         controls.fallbackEnabled:SetChecked(db.fallbackEnabled)
     end
@@ -1462,11 +1472,54 @@ function PB.InitOptions()
     controls.showIdleBadge = idleBadgeCheck
     controls.showIdleBadgeLabel = idleBadgeLabel
 
+    -- Pulse on State Change checkbox
+    local pulseChangeCheck = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+    pulseChangeCheck:SetSize(24, 24)
+    pulseChangeCheck:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 0, 0)
+    local pulseChangeLabel = pulseChangeCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pulseChangeLabel:SetPoint("LEFT", pulseChangeCheck, "RIGHT", 6, 0)
+    pulseChangeLabel:SetText("Pulse on State Change")
+    pulseChangeCheck:SetScript("OnClick", function(self)
+        CloseDropdownMenu()
+        local checked = self:GetChecked()
+        PB.SetSetting("pulseOnStateChange", checked)
+        if checked and PB.previewEnabled and previewBeacon and previewBeacon:IsShown() and not previewBeacon._previewMounted then
+            if not previewBeacon._isPulsing and previewBeacon._previewColor then
+                previewBeacon:TriggerRingTransitionPulse(previewBeacon._previewColor)
+            end
+            if previewBeacon._previewBadge and previewBeacon._previewBadge ~= PB.BADGES.NONE then
+                local badgeColor = PB.GetBadgeColor(previewBeacon._previewBadge)
+                if badgeColor then
+                    previewBeacon:TriggerBadgeTransitionPulse(badgeColor)
+                end
+            end
+        end
+    end)
+    pulseChangeCheck:SetScript("OnEnter", function(self)
+        if not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Pulse on State Change", 1, 1, 1)
+        GameTooltip:AddLine(
+            "Plays a brief single halo pulse whenever your " .. noun .. "'s ring state changes, plus an independent mini-pulse on the top-right badge when CC or Idle appears. Skipped on initial summon and while mounted, with a 0.25s in-combat target-swap debounce when leaving Attacking.",
+            0.85, 0.85, 0.90, true
+        )
+        GameTooltip:Show()
+    end)
+    pulseChangeCheck:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    controls.pulseOnStateChange = pulseChangeCheck
+    controls.pulseOnStateChangeLabel = pulseChangeLabel
+
     -- Icon Style dropdown
     local iconStyleDrop = CreateCustomDropdown(content, "Icon Style", function(value)
         PB.SetSetting("iconStyle", value)
     end, panel)
-    iconStyleDrop:SetPoint("TOPLEFT", idleBadgeCheck, "BOTTOMLEFT", 2, -6)
+    iconStyleDrop:SetPoint("TOPLEFT", pulseChangeCheck, "BOTTOMLEFT", 2, -6)
     controls.iconStyle = iconStyleDrop
 
     -- Beacon Size slider

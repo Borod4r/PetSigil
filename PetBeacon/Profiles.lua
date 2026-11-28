@@ -146,6 +146,11 @@ local function SanitizeProfile(raw, treatLegacyWarlockDefaultAsAuto)
     else
         profile.showIdleBadge = PB.DEFAULTS.showIdleBadge
     end
+    if type(src.pulseOnStateChange) == "boolean" then
+        profile.pulseOnStateChange = src.pulseOnStateChange
+    else
+        profile.pulseOnStateChange = PB.DEFAULTS.pulseOnStateChange
+    end
     if type(src.fallbackEnabled) == "boolean" then
         profile.fallbackEnabled = src.fallbackEnabled
     else
@@ -618,7 +623,8 @@ function PB.SetSetting(key, value)
     elseif key == "fallbackX" or key == "fallbackY" then
         value = ClampFallbackCoord(value, PB.DEFAULTS[key])
     elseif key == "enabled" or key == "hidePetNameplate" or key == "showCCBadge"
-        or key == "showIdleBadge" or key == "fallbackEnabled" or key == "fallbackLocked" then
+        or key == "showIdleBadge" or key == "pulseOnStateChange"
+        or key == "fallbackEnabled" or key == "fallbackLocked" then
         value = not not value
     end
 
