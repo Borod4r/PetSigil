@@ -53,7 +53,8 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
    ├── Events.lua
    └── Textures/
        ├── BadgeCC.tga
-       └── BadgeIdle.tga
+       ├── BadgeIdle.tga
+       └── Icon.tga
    ```
 2. Restart the game or run `/reload`.
 3. For 3D world-space tracking above your pet, ensure **Friendly Nameplates** (and Friendly Pet/Minion Nameplates) are enabled in WoW's interface options (default keybind: `Shift+V`). When disabled—or inside instances where friendly nameplates are restricted—the **Static Fallback** beacon takes over automatically (unless disabled in Options).
@@ -104,7 +105,7 @@ Load order defined in `PetBeacon/PetBeacon.toc` (foundation → domain → prese
 3. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, layered alert & one-shot state-change pulse animations (supporting dynamic custom colors, secret-value Low Health overlays, `0.25s` Attacking-leave target-swap debounce, and an independent mini-halo behind the corner badge), top-right circular icon-badge overlay (with tiny-beacon plain-dot fallback), `UIParent`-parented wrapper container managing world-space anchoring (`BACKGROUND`), `0.3s` open-world hold, secret-safe fade-out/fade-in transitions, static fallback positioning (`MEDIUM`), draggable/lockable mover (`HIGH`), and safe own-pet nameplate suppression/restoration (including `NamePlateDriverFrame` hooks).
 4. `Options.lua` — Native **Options → Addons → PetBeacon** panel with auto-hiding vertical scrollbar when content exceeds the window height, Profile selector bar with `New` / `Copy` / `Delete` popups, checkboxes/sliders/dropdown controls (including **Pulse on State Change**), tall embedded live preview stage with state cycling (hidden-plate ghost preview and live transition pulse previews), interactive color swatch pickers (with circular spiral/clock badge previews and **Reset Colors**), full-width **Static Fallback** bar (toggle, Unlock/Lock, and Reset Position), EllesmereUI-aware status banner, and **Defaults** callback.
 5. `Events.lua` — Warlock & Hunter class gate, event dispatcher (including pet aura/target, `PET_ATTACK_START`/`PET_ATTACK_STOP`, nameplate removal position capture, zone-transition history & pulse-tracking reset, and target-change suppression sync), lightweight `0.15s` active-pet polling ticker, and `/pb` / `/petbeacon` slash commands (`unlock`, `lock`, `resetpos`).
-6. `Textures/` — Bundled 64×64 monochrome 32-bit `.tga` glyphs (`BadgeCC.tga` spiral and `BadgeIdle.tga` clock hands) tinted dynamically via `SetVertexColor`.
+6. `Textures/` — Bundled 64×64 32-bit uncompressed `.tga` assets: `Icon.tga` (circular AddOn List icon declared via `## IconTexture` in `PetBeacon.toc`), plus monochrome corner-badge glyphs (`BadgeCC.tga` spiral and `BadgeIdle.tga` clock hands) tinted dynamically via `SetVertexColor`.
 
 ---
 

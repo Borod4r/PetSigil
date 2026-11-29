@@ -3,6 +3,7 @@
 ## Notes: Standalone circular world-space tracking beacon above your active Warlock or Hunter pet.
 ## Author: PetBeacon
 ## Version: 1.1.0
+## IconTexture: Interface\AddOns\PetBeacon\Textures\Icon.tga
 ## SavedVariables: PetBeaconDB
 
 Core.lua
