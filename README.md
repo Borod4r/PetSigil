@@ -117,3 +117,9 @@ Load order defined in `PetSigil/PetSigil.toc` (foundation → domain → present
 - **Combat Range Detection:** Uses `CheckInteractDistance("pet", 4)` (~28 yd) out of combat and automatically switches to known friendly pet-targeted class spells during combat (`Unending Breath`, `Detect Invisibility`, `Health Funnel` on Warlock; `Mend Pet` on Hunter), falling back to `UnitInRange("pet")` when unavailable to avoid protected API blocks.
 - **Secret Values Compatibility:** Guards all pet health, unit, aura, target, and range queries with `issecretvalue` / `canaccessvalue` checks so client-protected secret values never raise Lua errors. When pet health is returned as a secret number, the Low Health amber alert ring, pulse, and opacity override are driven natively via `UnitHealthPercent` and `C_CurveUtil` step curves (falling back gracefully if curve APIs are unavailable), while static-fallback fade transitions run on a parent wrapper frame so secret beacon alphas are never interfered with; CC badge queries use `C_UnitAuras` (`HARMFUL|CROWD_CONTROL`) cleanly without relying on secret aura textures.
 - **Camera & Crowd Culling:** While your pet is slightly past a screen edge and WoW still tracks its nameplate, PetSigil clamps the beacon to the nearest visible screen edge so you can see where your pet is. Once the pet moves behind the camera, beyond nameplate draw distance, or is culled by the client's simultaneous nameplate cap (~40 units), PetSigil holds for `0.3 seconds` and—if the nameplate has not returned—fades smoothly to the **Static Fallback** position (or hides immediately if Static Fallback is disabled).
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
