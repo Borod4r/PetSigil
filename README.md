@@ -1,10 +1,24 @@
-# PetSigil
+<p align="center">
+  <img src="media/posters/poster-400x400.png" alt="PetSigil" width="140" />
+</p>
+
+<h1 align="center">PetSigil</h1>
 
 A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Forever (`1.60.1` / Interface `16001`)** that displays a customizable circular tracking beacon directly above your active **Warlock** or **Hunter** pet in 3D world space—with an automatic draggable **Static Fallback** position for instances and off-screen pets—and can hide your own pet's Blizzard or **EllesmereUI Nameplates** plate so only the beacon appears.
 
 - **Zero external dependencies**
 - **Warlock & Hunter only:** Stays completely dormant on other classes (no runtime events, frames, or Options panel registered)
 - **Account-wide profiles:** Stored in `PetSigilDB` so characters can share a profile or use separate per-character/per-class profiles (includes automatic one-time migration from legacy `PetBeaconDB` and v1 flat settings)
+
+---
+
+## Screenshots
+
+| Normal / Assist (Own Nameplate Hidden) | Attacking |
+| :---: | :---: |
+| ![Normal / Assist Beacon](media/screenshots/psigil_01.png) | ![Attacking Status Ring](media/screenshots/psigil_02.png) |
+| **Low Health Alert (Pulsing Halo)** | **Static Fallback Mover (`/psi unlock`)** |
+| ![Low Health Pulsing Beacon](media/screenshots/psigil_03.png) | ![Static Fallback Mover](media/screenshots/psigil_05.png) |
 
 ---
 
@@ -71,6 +85,10 @@ Open settings via **Esc → Options → Addons → PetSigil**, or use the slash 
 - `/psi unlock` — Unlocks the **Static Fallback** mover so you can drag it anywhere on screen (enables Static Fallback if it was disabled)
 - `/psi lock` — Locks the **Static Fallback** position and restores click-through behavior
 - `/psi resetpos` — Resets the **Static Fallback** position to its default screen location (`X: 0, Y: -140`)
+
+<p align="center">
+  <img src="media/screenshots/psigil_04.png" alt="PetSigil Options Panel and Live Preview" width="760" />
+</p>
 
 All changes apply immediately in real time and persist in `PetSigilDB` (account-wide profiles mapped per character). Clicking the native **Defaults** button resets only the currently active profile to factory values.
 
