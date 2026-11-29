@@ -1,5 +1,5 @@
--- PetBeacon: Native Options -> Addons configuration panel and embedded live preview stage
-local _, PB = ...
+-- PetSigil: Native Options -> Addons configuration panel and embedded live preview stage
+local _, PS = ...
 
 local optionsPanel = nil
 local optionsScrollFrame = nil
@@ -41,15 +41,15 @@ local PREVIEW_MODES = {
 }
 
 local function GetIconStyleOptions()
-    local cfg = PB.GetClassConfig()
+    local cfg = PS.GetClassConfig()
     return {
-        { value = PB.ICON_STYLE_PET, label = cfg.activePetLabel },
-        { value = PB.ICON_STYLE_STATIC, label = "Static Marker" },
+        { value = PS.ICON_STYLE_PET, label = cfg.activePetLabel },
+        { value = PS.ICON_STYLE_STATIC, label = "Static Marker" },
     }
 end
 
 local function BuildRingSwatchDefs()
-    local cfg = PB.GetClassConfig()
+    local cfg = PS.GetClassConfig()
     local noun = cfg.petNoun or "pet"
     local passiveTip = cfg.supportsPhaseShift
         and "Static ring out of combat or on a Phase-Shifted Imp; pulses at 100% opacity during combat."
@@ -58,35 +58,35 @@ local function BuildRingSwatchDefs()
     return {
         {
             group = "ring",
-            key = PB.STATES.LOW_HEALTH,
+            key = PS.STATES.LOW_HEALTH,
             previewKey = "LOW_HEALTH",
             label = "1. Low Health (Pulse)",
             tooltip = "Pulsing ring at 100% opacity when your " .. noun .. "'s health drops below the Low Health Alert threshold.",
         },
         {
             group = "ring",
-            key = PB.STATES.ATTACKING,
+            key = PS.STATES.ATTACKING,
             previewKey = "ATTACKING",
             label = "2. Attacking",
             tooltip = "Static ring while your " .. noun .. " is actively engaging a hostile target (overrides Passive when using /petattack).",
         },
         {
             group = "ring",
-            key = PB.STATES.PASSIVE,
+            key = PS.STATES.PASSIVE,
             previewKey = "PASSIVE_COMBAT",
             label = "3. Passive (Combat Pulse)",
             tooltip = passiveTip,
         },
         {
             group = "ring",
-            key = PB.STATES.DEFENSIVE,
+            key = PS.STATES.DEFENSIVE,
             previewKey = "DEFENSIVE",
             label = "4. Defensive",
             tooltip = "Static ring while your " .. noun .. " is set to Defensive stance and not attacking or at low health.",
         },
         {
             group = "ring",
-            key = PB.STATES.NORMAL,
+            key = PS.STATES.NORMAL,
             previewKey = "NORMAL",
             label = "5. Normal / Assist",
             tooltip = "Default active ring when your " .. noun .. " is healthy and not attacking, Passive, or Defensive. Uses your class color by default until customized.",
@@ -95,20 +95,20 @@ local function BuildRingSwatchDefs()
 end
 
 local function BuildBadgeSwatchDefs()
-    local cfg = PB.GetClassConfig()
+    local cfg = PS.GetClassConfig()
     local noun = cfg.petNoun or "pet"
 
     return {
         {
             group = "badge",
-            key = PB.BADGES.CC,
+            key = PS.BADGES.CC,
             previewKey = "CC",
             label = "Pet CC'd",
             tooltip = "Top-right corner spiral badge when your " .. noun .. " is stunned, feared, banished, or otherwise crowd-controlled.",
         },
         {
             group = "badge",
-            key = PB.BADGES.IDLE,
+            key = PS.BADGES.IDLE,
             previewKey = "IDLE",
             label = "Idle in Combat",
             tooltip = "Top-right corner clock badge when you are in combat and your " .. noun .. " has no target for 2 seconds.",
@@ -266,9 +266,9 @@ local function GetPopupEditBox(dialog)
 end
 
 local function HandleCreateProfileInput(rawName, copyCurrent)
-    local ok, err = PB.CreateProfile(rawName, copyCurrent)
+    local ok, err = PS.CreateProfile(rawName, copyCurrent)
     if not ok and err then
-        print(PB.PREFIX .. ": " .. err)
+        print(PS.PREFIX .. ": " .. err)
     end
 end
 
@@ -278,12 +278,12 @@ local function EnsureProfilePopups()
     end
     popupsRegistered = true
 
-    StaticPopupDialogs["PETBEACON_NEW_PROFILE"] = {
-        text = "Create a new PetBeacon profile with default settings:",
+    StaticPopupDialogs["PETSIGIL_NEW_PROFILE"] = {
+        text = "Create a new PetSigil profile with default settings:",
         button1 = ACCEPT or "Create",
         button2 = CANCEL or "Cancel",
         hasEditBox = true,
-        maxLetters = PB.MAX_PROFILE_NAME_LENGTH,
+        maxLetters = PS.MAX_PROFILE_NAME_LENGTH,
         OnShow = function(self)
             local eb = GetPopupEditBox(self)
             if eb then
@@ -314,18 +314,18 @@ local function EnsureProfilePopups()
         preferredIndex = 3,
     }
 
-    StaticPopupDialogs["PETBEACON_COPY_PROFILE"] = {
+    StaticPopupDialogs["PETSIGIL_COPY_PROFILE"] = {
         text = "Create a copy of profile '%s' named:",
         button1 = ACCEPT or "Copy",
         button2 = CANCEL or "Cancel",
         hasEditBox = true,
-        maxLetters = PB.MAX_PROFILE_NAME_LENGTH,
+        maxLetters = PS.MAX_PROFILE_NAME_LENGTH,
         OnShow = function(self)
             local eb = GetPopupEditBox(self)
             if eb then
-                local suggested = (PB.GetActiveProfileName() or PB.DEFAULT_PROFILE_NAME) .. " Copy"
-                if #suggested > PB.MAX_PROFILE_NAME_LENGTH then
-                    suggested = string.sub(suggested, 1, PB.MAX_PROFILE_NAME_LENGTH)
+                local suggested = (PS.GetActiveProfileName() or PS.DEFAULT_PROFILE_NAME) .. " Copy"
+                if #suggested > PS.MAX_PROFILE_NAME_LENGTH then
+                    suggested = string.sub(suggested, 1, PS.MAX_PROFILE_NAME_LENGTH)
                 end
                 eb:SetText(suggested)
                 eb:HighlightText()
@@ -355,14 +355,14 @@ local function EnsureProfilePopups()
         preferredIndex = 3,
     }
 
-    StaticPopupDialogs["PETBEACON_DELETE_PROFILE"] = {
-        text = "Delete PetBeacon profile '%s'?\n\nAny characters using it will switch back to Default.",
+    StaticPopupDialogs["PETSIGIL_DELETE_PROFILE"] = {
+        text = "Delete PetSigil profile '%s'?\n\nAny characters using it will switch back to Default.",
         button1 = DELETE or "Delete",
         button2 = CANCEL or "Cancel",
         OnAccept = function()
-            local ok, err = PB.DeleteProfile(PB.GetActiveProfileName())
+            local ok, err = PS.DeleteProfile(PS.GetActiveProfileName())
             if not ok and err then
-                print(PB.PREFIX .. ": " .. err)
+                print(PS.PREFIX .. ": " .. err)
             end
         end,
         timeout = 0,
@@ -377,8 +377,8 @@ local function RebuildProfileDropdownMenu()
         return
     end
 
-    local names = PB.GetProfileNames()
-    local activeName = PB.GetActiveProfileName()
+    local names = PS.GetProfileNames()
+    local activeName = PS.GetActiveProfileName()
     local menuWidth = 185
 
     profileDropdownMenu:SetSize(menuWidth, (#names * 22) + 6)
@@ -409,7 +409,7 @@ local function RebuildProfileDropdownMenu()
         item.text:SetFontObject((profName == activeName) and "GameFontNormalSmall" or "GameFontHighlightSmall")
         item:SetScript("OnClick", function()
             profileDropdownMenu:Hide()
-            PB.SelectProfile(profName)
+            PS.SelectProfile(profName)
         end)
         item:Show()
     end
@@ -490,7 +490,7 @@ local function CreateProfileBar(parent, menuParent)
     newBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
         if StaticPopup_Show then
-            StaticPopup_Show("PETBEACON_NEW_PROFILE")
+            StaticPopup_Show("PETSIGIL_NEW_PROFILE")
         end
     end)
 
@@ -504,7 +504,7 @@ local function CreateProfileBar(parent, menuParent)
     copyBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
         if StaticPopup_Show then
-            StaticPopup_Show("PETBEACON_COPY_PROFILE", PB.GetActiveProfileName())
+            StaticPopup_Show("PETSIGIL_COPY_PROFILE", PS.GetActiveProfileName())
         end
     end)
 
@@ -517,19 +517,19 @@ local function CreateProfileBar(parent, menuParent)
     end
     deleteBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
-        local active = PB.GetActiveProfileName()
-        if active == PB.DEFAULT_PROFILE_NAME then
+        local active = PS.GetActiveProfileName()
+        if active == PS.DEFAULT_PROFILE_NAME then
             return
         end
         if StaticPopup_Show then
-            StaticPopup_Show("PETBEACON_DELETE_PROFILE", active)
+            StaticPopup_Show("PETSIGIL_DELETE_PROFILE", active)
         end
     end)
 
-    local cfg = PB.GetClassConfig()
+    local cfg = PS.GetClassConfig()
     local classTag = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     classTag:SetPoint("RIGHT", bar, "RIGHT", -10, 0)
-    classTag:SetText(PB.FormatColorHex(PB.GetClassNormalColor()) .. cfg.className .. "|r")
+    classTag:SetText(PS.FormatColorHex(PS.GetClassNormalColor()) .. cfg.className .. "|r")
 
     bar.dropdownButton = button
     bar.dropdownText = btnText
@@ -642,7 +642,7 @@ local function CreatePreviewStage(parent)
 
     local mockName = mockPlate:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     mockName:SetPoint("BOTTOM", mockPlate, "TOP", 0, 2)
-    mockName:SetText("|cff4dff79" .. PB.GetClassConfig().activePetLabel .. "|r")
+    mockName:SetText("|cff4dff79" .. PS.GetClassConfig().activePetLabel .. "|r")
     mockPlate.nameText = mockName
 
     local mockBarBg = mockPlate:CreateTexture(nil, "BACKGROUND")
@@ -670,7 +670,7 @@ local function CreatePreviewStage(parent)
     previewMockPlate = mockPlate
     previewPlaceholder = placeholder
     previewStateText = stateLabel
-    previewBeacon = PB.CreateBeaconWidget(stage, nil, stage:GetFrameLevel() + 2)
+    previewBeacon = PS.CreateBeaconWidget(stage, nil, stage:GetFrameLevel() + 2)
     previewBeacon:Hide()
 
     return stage
@@ -680,8 +680,8 @@ local function SelectPreviewModeByKey(modeKey)
     for i = 1, #PREVIEW_MODES do
         if PREVIEW_MODES[i].key == modeKey then
             previewModeIndex = i
-            PB.previewEnabled = true
-            PB.RefreshPreview()
+            PS.previewEnabled = true
+            PS.RefreshPreview()
             return
         end
     end
@@ -689,9 +689,9 @@ end
 
 local function GetSwatchColor(entry)
     if entry.group == "ring" then
-        return PB.GetRingColor(entry.key)
+        return PS.GetRingColor(entry.key)
     end
-    return PB.GetBadgeColor(entry.key)
+    return PS.GetBadgeColor(entry.key)
 end
 
 local function OpenColorPicker(entry)
@@ -705,19 +705,19 @@ local function OpenColorPicker(entry)
         return
     end
     local origR, origG, origB = current.r, current.g, current.b
-    local wasAutoNormal = (entry.group == "ring" and entry.key == PB.STATES.NORMAL and not PB.IsNormalColorCustom())
+    local wasAutoNormal = (entry.group == "ring" and entry.key == PS.STATES.NORMAL and not PS.IsNormalColorCustom())
 
     local function OnColorChanged()
         if not ColorPickerFrame or not ColorPickerFrame.GetColorRGB then
             return
         end
         local r, g, b = ColorPickerFrame:GetColorRGB()
-        PB.SetColor(entry.group, entry.key, r, g, b)
+        PS.SetColor(entry.group, entry.key, r, g, b)
     end
 
     local function OnCancel(previousValues)
         if wasAutoNormal then
-            PB.ClearNormalColorOverride()
+            PS.ClearNormalColorOverride()
             return
         end
         local r, g, b = origR, origG, origB
@@ -726,7 +726,7 @@ local function OpenColorPicker(entry)
             g = previousValues.g or previousValues[2] or origG
             b = previousValues.b or previousValues[3] or origB
         end
-        PB.SetColor(entry.group, entry.key, r, g, b)
+        PS.SetColor(entry.group, entry.key, r, g, b)
     end
 
     if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
@@ -755,7 +755,7 @@ local function ApplySwatchCircleMask(frame, texture)
         return nil
     end
     local mask = frame:CreateMaskTexture()
-    mask:SetTexture(PB.CIRCLE_MASK_PATH, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetTexture(PS.CIRCLE_MASK_PATH, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     mask:SetAllPoints(texture)
     texture:AddMaskTexture(mask)
     return mask
@@ -787,7 +787,7 @@ local function CreateColorSwatchRow(parent, entry)
         fill:SetSize(14, 14)
         ApplySwatchCircleMask(swatch, fill)
 
-        local iconPath = PB.GetBadgeIconPath(entry.key)
+        local iconPath = PS.GetBadgeIconPath(entry.key)
         if iconPath then
             badgeIcon = swatch:CreateTexture(nil, "ARTWORK", nil, 1)
             badgeIcon:SetPoint("CENTER", swatch, "CENTER", 0, 0)
@@ -822,10 +822,10 @@ local function CreateColorSwatchRow(parent, entry)
         GameTooltip:AddLine(entry.tooltip, 0.85, 0.85, 0.90, true)
         if color then
             local suffix = ""
-            if entry.group == "ring" and entry.key == PB.STATES.NORMAL then
-                suffix = PB.IsNormalColorCustom() and " (Custom)" or " (Class Default)"
+            if entry.group == "ring" and entry.key == PS.STATES.NORMAL then
+                suffix = PS.IsNormalColorCustom() and " (Custom)" or " (Class Default)"
             end
-            GameTooltip:AddLine("Current: " .. PB.FormatColorHex(color) .. PB.FormatColorCode(color) .. "|r" .. suffix .. " — Click to customize.", 0.72, 0.72, 0.78, true)
+            GameTooltip:AddLine("Current: " .. PS.FormatColorHex(color) .. PS.FormatColorCode(color) .. "|r" .. suffix .. " — Click to customize.", 0.72, 0.72, 0.78, true)
         end
         GameTooltip:Show()
     end)
@@ -843,14 +843,14 @@ local function CreateColorSwatchRow(parent, entry)
     return row
 end
 
-function PB.RefreshColorSwatches()
+function PS.RefreshColorSwatches()
     for i = 1, #colorSwatches do
         local row = colorSwatches[i]
         local color = GetSwatchColor(row.entry)
         if color then
             row.fill:SetColorTexture(color.r, color.g, color.b, 1.0)
             if row.badgeIcon then
-                local ink = PB.GetBadgeIconColor(color)
+                local ink = PS.GetBadgeIconColor(color)
                 row.badgeIcon:SetVertexColor(ink.r, ink.g, ink.b, 1.0)
             end
         end
@@ -859,13 +859,13 @@ end
 
 local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange, isMounted)
     local name
-    if stateKey == PB.STATES.LOW_HEALTH then
+    if stateKey == PS.STATES.LOW_HEALTH then
         name = "Low Health (Pulse)"
-    elseif stateKey == PB.STATES.ATTACKING then
+    elseif stateKey == PS.STATES.ATTACKING then
         name = "Attacking"
-    elseif stateKey == PB.STATES.PASSIVE then
+    elseif stateKey == PS.STATES.PASSIVE then
         name = shouldPulse and "Passive (Combat Pulse)" or "Passive (Out of Combat)"
-    elseif stateKey == PB.STATES.DEFENSIVE then
+    elseif stateKey == PS.STATES.DEFENSIVE then
         name = "Defensive"
     else
         name = "Normal / Assist"
@@ -876,22 +876,22 @@ local function FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange, 
     elseif isOutOfRange and not shouldPulse then
         name = name .. " (55% OoR)"
     end
-    return PB.FormatColorHex(color) .. name .. "|r"
+    return PS.FormatColorHex(color) .. name .. "|r"
 end
 
-function PB.RefreshPreview()
+function PS.RefreshPreview()
     if not previewStage or not previewBeacon then
         return
     end
 
     if controls.previewButton then
-        controls.previewButton:SetText(PB.previewEnabled and "Preview: On" or "Preview: Off")
+        controls.previewButton:SetText(PS.previewEnabled and "Preview: On" or "Preview: Off")
     end
 
-    if not PB.previewEnabled then
+    if not PS.previewEnabled then
         previewBeacon:ResetTransitionTracking()
         previewBeacon:StopPulse()
-        previewBeacon:ApplyBadge(PB.BADGES.NONE)
+        previewBeacon:ApplyBadge(PS.BADGES.NONE)
         previewBeacon:Hide()
         previewMockPlate:Hide()
         previewStateText:Hide()
@@ -899,8 +899,8 @@ function PB.RefreshPreview()
         return
     end
 
-    local db = PB.db or PB.DEFAULTS
-    local activePetLabel = PB.GetClassConfig().activePetLabel
+    local db = PS.db or PS.DEFAULTS
+    local activePetLabel = PS.GetClassConfig().activePetLabel
     previewPlaceholder:Hide()
     previewMockPlate:Show()
     if db.hidePetNameplate then
@@ -921,12 +921,12 @@ function PB.RefreshPreview()
         previewBeacon._appliedSize = db.size
     end
 
-    local texturePath, texCoords = PB.GetBeaconIconInfo(true)
+    local texturePath, texCoords = PS.GetBeaconIconInfo(true)
     previewBeacon:ApplyIcon(texturePath, texCoords)
 
     local mode = PREVIEW_MODES[previewModeIndex] or PREVIEW_MODES[1]
-    local stateKey = PB.STATES.NORMAL
-    local color = PB.GetRingColor(PB.STATES.NORMAL)
+    local stateKey = PS.STATES.NORMAL
+    local color = PS.GetRingColor(PS.STATES.NORMAL)
     local alpha = db.opacity / 100
     local shouldPulse = false
     local isOutOfRange = false
@@ -935,69 +935,69 @@ function PB.RefreshPreview()
     local useSecretLowHealth = false
     local secretOverlayAlpha = nil
     local secretBeaconAlpha = nil
-    local badgeType = PB.BADGES.NONE
-    local labelText = PB.FormatColorHex(color) .. "Normal / Assist|r"
+    local badgeType = PS.BADGES.NONE
+    local labelText = PS.FormatColorHex(color) .. "Normal / Assist|r"
 
     if mode.key == "LIVE" then
-        if PB.HasActivePet() then
-            stateKey, color, alpha, shouldPulse, isOutOfRange, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, isMounted, isPassive = PB.EvaluatePetState()
-            badgeType = PB.EvaluatePetBadge(isPassive)
+        if PS.HasActivePet() then
+            stateKey, color, alpha, shouldPulse, isOutOfRange, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, isMounted, isPassive = PS.EvaluatePetState()
+            badgeType = PS.EvaluatePetBadge(isPassive)
         end
         labelText = FormatLiveStateLabel(stateKey, color, shouldPulse, isOutOfRange, isMounted)
-        if badgeType == PB.BADGES.CC then
-            labelText = labelText .. " + " .. PB.FormatColorHex(PB.GetBadgeColor(PB.BADGES.CC)) .. "CC|r"
-        elseif badgeType == PB.BADGES.IDLE then
-            labelText = labelText .. " + " .. PB.FormatColorHex(PB.GetBadgeColor(PB.BADGES.IDLE)) .. "Idle|r"
+        if badgeType == PS.BADGES.CC then
+            labelText = labelText .. " + " .. PS.FormatColorHex(PS.GetBadgeColor(PS.BADGES.CC)) .. "CC|r"
+        elseif badgeType == PS.BADGES.IDLE then
+            labelText = labelText .. " + " .. PS.FormatColorHex(PS.GetBadgeColor(PS.BADGES.IDLE)) .. "Idle|r"
         end
     elseif mode.key == "DEFENSIVE" then
-        stateKey = PB.STATES.DEFENSIVE
-        color = PB.GetRingColor(PB.STATES.DEFENSIVE)
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        stateKey = PS.STATES.DEFENSIVE
+        color = PS.GetRingColor(PS.STATES.DEFENSIVE)
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "ATTACKING" then
-        stateKey = PB.STATES.ATTACKING
-        color = PB.GetRingColor(PB.STATES.ATTACKING)
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        stateKey = PS.STATES.ATTACKING
+        color = PS.GetRingColor(PS.STATES.ATTACKING)
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "OUT_OF_RANGE" then
-        color = PB.GetRingColor(PB.STATES.NORMAL)
-        alpha = math.min(alpha, PB.OUT_OF_RANGE_ALPHA)
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        color = PS.GetRingColor(PS.STATES.NORMAL)
+        alpha = math.min(alpha, PS.OUT_OF_RANGE_ALPHA)
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "MOUNTED" then
-        color = PB.GetRingColor(PB.STATES.NORMAL)
-        alpha = math.min(alpha, PB.MOUNTED_ALPHA)
+        color = PS.GetRingColor(PS.STATES.NORMAL)
+        alpha = math.min(alpha, PS.MOUNTED_ALPHA)
         isMounted = true
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "LOW_HEALTH" then
-        stateKey = PB.STATES.LOW_HEALTH
-        color = PB.GetRingColor(PB.STATES.LOW_HEALTH)
+        stateKey = PS.STATES.LOW_HEALTH
+        color = PS.GetRingColor(PS.STATES.LOW_HEALTH)
         alpha = 1.0
         shouldPulse = true
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "PASSIVE" then
-        stateKey = PB.STATES.PASSIVE
-        color = PB.GetRingColor(PB.STATES.PASSIVE)
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        stateKey = PS.STATES.PASSIVE
+        color = PS.GetRingColor(PS.STATES.PASSIVE)
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "PASSIVE_COMBAT" then
-        stateKey = PB.STATES.PASSIVE
-        color = PB.GetRingColor(PB.STATES.PASSIVE)
+        stateKey = PS.STATES.PASSIVE
+        color = PS.GetRingColor(PS.STATES.PASSIVE)
         alpha = 1.0
         shouldPulse = true
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     elseif mode.key == "CC" then
-        badgeType = PB.BADGES.CC
-        local ccColor = PB.GetBadgeColor(PB.BADGES.CC)
-        labelText = PB.FormatColorHex(ccColor) .. mode.label .. "|r"
+        badgeType = PS.BADGES.CC
+        local ccColor = PS.GetBadgeColor(PS.BADGES.CC)
+        labelText = PS.FormatColorHex(ccColor) .. mode.label .. "|r"
         if not db.showCCBadge then
             labelText = labelText .. " |cff9a9aa8(Off)|r"
         end
     elseif mode.key == "IDLE" then
-        badgeType = PB.BADGES.IDLE
-        local idleColor = PB.GetBadgeColor(PB.BADGES.IDLE)
-        labelText = PB.FormatColorHex(idleColor) .. mode.label .. "|r"
+        badgeType = PS.BADGES.IDLE
+        local idleColor = PS.GetBadgeColor(PS.BADGES.IDLE)
+        labelText = PS.FormatColorHex(idleColor) .. mode.label .. "|r"
         if not db.showIdleBadge then
             labelText = labelText .. " |cff9a9aa8(Off)|r"
         end
     else
-        labelText = PB.FormatColorHex(color) .. mode.label .. "|r"
+        labelText = PS.FormatColorHex(color) .. mode.label .. "|r"
     end
 
     previewBeacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
@@ -1019,19 +1019,19 @@ function PB.RefreshPreview()
     previewStateText:SetText(labelText)
 end
 
-function PB.RefreshStatusNote()
+function PS.RefreshStatusNote()
     if not statusText then
         return
     end
-    local _, message = PB.GetFriendlyNameplateStatus()
+    local _, message = PS.GetFriendlyNameplateStatus()
     statusText:SetText(message)
 end
 
 local function SyncFallbackControlsUI()
-    if not PB.db then
+    if not PS.db then
         return
     end
-    local db = PB.db
+    local db = PS.db
     local active = db.enabled == true and db.fallbackEnabled == true
 
     if controls.fallbackLockButton then
@@ -1045,9 +1045,9 @@ local function SyncFallbackControlsUI()
         if not active then
             controls.fallbackHintText:SetText("|cff8e8e9cDisabled — beacon hides whenever your pet's nameplate is unavailable.|r")
         elseif not db.fallbackLocked then
-            controls.fallbackHintText:SetText("|cffd8c8ffUnlocked:|r Drag the mover on screen — Right-Click it or run |cffffffff/pb lock|r when done.")
+            controls.fallbackHintText:SetText("|cffd8c8ffUnlocked:|r Drag the mover on screen — Right-Click it or run |cffffffff/psi lock|r when done.")
         else
-            controls.fallbackHintText:SetText("Used in instances or when pet nameplate is unavailable (0.3s open-world hold). Slash: /pb unlock, /pb lock, /pb resetpos.")
+            controls.fallbackHintText:SetText("Used in instances or when pet nameplate is unavailable (0.3s open-world hold). Slash: /psi unlock, /psi lock, /psi resetpos.")
         end
     end
 end
@@ -1091,7 +1091,7 @@ local function CreateStaticFallbackBar(parent)
 
     check:SetScript("OnClick", function(self)
         CloseDropdownMenu()
-        PB.SetSetting("fallbackEnabled", self:GetChecked())
+        PS.SetSetting("fallbackEnabled", self:GetChecked())
         SyncFallbackControlsUI()
     end)
 
@@ -1123,7 +1123,7 @@ local function CreateStaticFallbackBar(parent)
     end
     resetBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
-        PB.ResetFallbackPosition()
+        PS.ResetFallbackPosition()
     end)
 
     local lockBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
@@ -1135,8 +1135,8 @@ local function CreateStaticFallbackBar(parent)
     end
     lockBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
-        if PB.db then
-            PB.SetFallbackLocked(not PB.db.fallbackLocked)
+        if PS.db then
+            PS.SetFallbackLocked(not PS.db.fallbackLocked)
         end
     end)
 
@@ -1155,19 +1155,19 @@ local function CreateStaticFallbackBar(parent)
     return bar
 end
 
-function PB.RefreshOptionsUI()
-    if not optionsPanel or not PB.db then
+function PS.RefreshOptionsUI()
+    if not optionsPanel or not PS.db then
         return
     end
 
     isRefreshingUI = true
-    local db = PB.db
+    local db = PS.db
 
     if controls.profileBar then
-        local activeProfile = PB.GetActiveProfileName()
+        local activeProfile = PS.GetActiveProfileName()
         controls.profileBar.dropdownText:SetText(activeProfile)
         if controls.profileBar.deleteButton then
-            controls.profileBar.deleteButton:SetEnabled(activeProfile ~= PB.DEFAULT_PROFILE_NAME)
+            controls.profileBar.deleteButton:SetEnabled(activeProfile ~= PS.DEFAULT_PROFILE_NAME)
         end
     end
 
@@ -1194,9 +1194,9 @@ function PB.RefreshOptionsUI()
 
     isRefreshingUI = false
 
-    PB.RefreshStatusNote()
-    PB.RefreshColorSwatches()
-    PB.RefreshPreview()
+    PS.RefreshStatusNote()
+    PS.RefreshColorSwatches()
+    PS.RefreshPreview()
 end
 
 local function UpdateOptionsScrollLayout()
@@ -1323,21 +1323,21 @@ local function CreateOptionsScrollContainer(panel)
     return scrollChild
 end
 
-function PB.InitOptions()
+function PS.InitOptions()
     if optionsPanel then
         return optionsPanel
     end
 
-    local cfg = PB.GetClassConfig()
+    local cfg = PS.GetClassConfig()
     local noun = cfg.petNoun or "pet"
-    local panel = CreateFrame("Frame", "PetBeaconOptionsPanel")
-    panel.name = "PetBeacon"
+    local panel = CreateFrame("Frame", "PetSigilOptionsPanel")
+    panel.name = "PetSigil"
 
     local content = CreateOptionsScrollContainer(panel)
 
     local title = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", content, "TOPLEFT", 16, -12)
-    title:SetText("PetBeacon")
+    title:SetText("PetSigil")
 
     local subtitle = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
@@ -1364,17 +1364,17 @@ function PB.InitOptions()
     profileBar:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", 0, -6)
     controls.profileBar = profileBar
 
-    -- Enable PetBeacon checkbox
+    -- Enable PetSigil checkbox
     local enableCheck = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     enableCheck:SetSize(24, 24)
     enableCheck:SetPoint("TOPLEFT", profileBar, "BOTTOMLEFT", -2, -8)
     local enableLabel = enableCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     enableLabel:SetPoint("LEFT", enableCheck, "RIGHT", 6, 0)
-    enableLabel:SetText("Enable PetBeacon")
+    enableLabel:SetText("Enable PetSigil")
     enableCheck:SetScript("OnClick", function(self)
         CloseDropdownMenu()
         local checked = self:GetChecked()
-        PB.SetSetting("enabled", checked)
+        PS.SetSetting("enabled", checked)
         SyncDependentCheckboxLabels(checked)
     end)
     controls.enabled = enableCheck
@@ -1388,7 +1388,7 @@ function PB.InitOptions()
     hidePlateLabel:SetText("Hide Own Pet Nameplate")
     hidePlateCheck:SetScript("OnClick", function(self)
         CloseDropdownMenu()
-        PB.SetSetting("hidePetNameplate", self:GetChecked())
+        PS.SetSetting("hidePetNameplate", self:GetChecked())
     end)
     hidePlateCheck:SetScript("OnEnter", function(self)
         if not GameTooltip then
@@ -1397,7 +1397,7 @@ function PB.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Hide Own Pet Nameplate", 1, 1, 1)
         GameTooltip:AddLine(
-            "Hides your own pet's Blizzard or EllesmereUI nameplate while PetBeacon is enabled so only the beacon appears. Other players' pets and NPCs are unaffected.",
+            "Hides your own pet's Blizzard or EllesmereUI nameplate while PetSigil is enabled so only the beacon appears. Other players' pets and NPCs are unaffected.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()
@@ -1419,7 +1419,7 @@ function PB.InitOptions()
     ccBadgeLabel:SetText("Show CC Badge")
     ccBadgeCheck:SetScript("OnClick", function(self)
         CloseDropdownMenu()
-        PB.SetSetting("showCCBadge", self:GetChecked())
+        PS.SetSetting("showCCBadge", self:GetChecked())
     end)
     ccBadgeCheck:SetScript("OnEnter", function(self)
         if not GameTooltip then
@@ -1450,7 +1450,7 @@ function PB.InitOptions()
     idleBadgeLabel:SetText("Show Idle in Combat Badge")
     idleBadgeCheck:SetScript("OnClick", function(self)
         CloseDropdownMenu()
-        PB.SetSetting("showIdleBadge", self:GetChecked())
+        PS.SetSetting("showIdleBadge", self:GetChecked())
     end)
     idleBadgeCheck:SetScript("OnEnter", function(self)
         if not GameTooltip then
@@ -1482,13 +1482,13 @@ function PB.InitOptions()
     pulseChangeCheck:SetScript("OnClick", function(self)
         CloseDropdownMenu()
         local checked = self:GetChecked()
-        PB.SetSetting("pulseOnStateChange", checked)
-        if checked and PB.previewEnabled and previewBeacon and previewBeacon:IsShown() and not previewBeacon._previewMounted then
+        PS.SetSetting("pulseOnStateChange", checked)
+        if checked and PS.previewEnabled and previewBeacon and previewBeacon:IsShown() and not previewBeacon._previewMounted then
             if not previewBeacon._isPulsing and previewBeacon._previewColor then
                 previewBeacon:TriggerRingTransitionPulse(previewBeacon._previewColor)
             end
-            if previewBeacon._previewBadge and previewBeacon._previewBadge ~= PB.BADGES.NONE then
-                local badgeColor = PB.GetBadgeColor(previewBeacon._previewBadge)
+            if previewBeacon._previewBadge and previewBeacon._previewBadge ~= PS.BADGES.NONE then
+                local badgeColor = PS.GetBadgeColor(previewBeacon._previewBadge)
                 if badgeColor then
                     previewBeacon:TriggerBadgeTransitionPulse(badgeColor)
                 end
@@ -1517,55 +1517,55 @@ function PB.InitOptions()
 
     -- Icon Style dropdown
     local iconStyleDrop = CreateCustomDropdown(content, "Icon Style", function(value)
-        PB.SetSetting("iconStyle", value)
+        PS.SetSetting("iconStyle", value)
     end, panel)
     iconStyleDrop:SetPoint("TOPLEFT", pulseChangeCheck, "BOTTOMLEFT", 2, -6)
     controls.iconStyle = iconStyleDrop
 
     -- Beacon Size slider
-    local sizeSlider = CreateCustomSlider(content, "Beacon Size", PB.LIMITS.size, function(v)
+    local sizeSlider = CreateCustomSlider(content, "Beacon Size", PS.LIMITS.size, function(v)
         return string.format("%d px", v)
     end, function(v)
-        PB.SetSetting("size", v)
+        PS.SetSetting("size", v)
     end)
     sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -6)
     controls.size = sizeSlider
 
     -- Vertical Offset (Y) slider
-    local offsetYSlider = CreateCustomSlider(content, "Vertical Offset (Y)", PB.LIMITS.offsetY, function(v)
+    local offsetYSlider = CreateCustomSlider(content, "Vertical Offset (Y)", PS.LIMITS.offsetY, function(v)
         return string.format("%d px", v)
     end, function(v)
-        PB.SetSetting("offsetY", v)
+        PS.SetSetting("offsetY", v)
     end)
     offsetYSlider:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", 0, -4)
     controls.offsetY = offsetYSlider
 
     -- Horizontal Offset (X) slider
-    local offsetXSlider = CreateCustomSlider(content, "Horizontal Offset (X)", PB.LIMITS.offsetX, function(v)
+    local offsetXSlider = CreateCustomSlider(content, "Horizontal Offset (X)", PS.LIMITS.offsetX, function(v)
         return string.format("%d px", v)
     end, function(v)
-        PB.SetSetting("offsetX", v)
+        PS.SetSetting("offsetX", v)
     end)
     offsetXSlider:SetPoint("TOPLEFT", offsetYSlider, "BOTTOMLEFT", 0, -4)
     controls.offsetX = offsetXSlider
 
     -- Normal Opacity slider
-    local opacitySlider = CreateCustomSlider(content, "Normal Opacity", PB.LIMITS.opacity, function(v)
+    local opacitySlider = CreateCustomSlider(content, "Normal Opacity", PS.LIMITS.opacity, function(v)
         return string.format("%d%%", v)
     end, function(v)
-        PB.SetSetting("opacity", v)
+        PS.SetSetting("opacity", v)
     end)
     opacitySlider:SetPoint("TOPLEFT", offsetXSlider, "BOTTOMLEFT", 0, -4)
     controls.opacity = opacitySlider
 
     -- Low Health Alert slider
-    local lowHealthSlider = CreateCustomSlider(content, "Low Health Alert", PB.LIMITS.lowHealthThreshold, function(v)
+    local lowHealthSlider = CreateCustomSlider(content, "Low Health Alert", PS.LIMITS.lowHealthThreshold, function(v)
         if v <= 0 then
             return "Off (0%)"
         end
         return string.format("%d%%", v)
     end, function(v)
-        PB.SetSetting("lowHealthThreshold", v)
+        PS.SetSetting("lowHealthThreshold", v)
     end)
     lowHealthSlider:SetPoint("TOPLEFT", opacitySlider, "BOTTOMLEFT", 0, -4)
     controls.lowHealth = lowHealthSlider
@@ -1581,11 +1581,11 @@ function PB.InitOptions()
     previewBtn:SetText("Preview: Off")
     previewBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
-        PB.previewEnabled = not PB.previewEnabled
-        if not PB.previewEnabled then
+        PS.previewEnabled = not PS.previewEnabled
+        if not PS.previewEnabled then
             previewModeIndex = 1
         end
-        PB.RefreshPreview()
+        PS.RefreshPreview()
     end)
     controls.previewButton = previewBtn
 
@@ -1595,13 +1595,13 @@ function PB.InitOptions()
     cycleBtn:SetText("Cycle State")
     cycleBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
-        if not PB.previewEnabled then
-            PB.previewEnabled = true
+        if not PS.previewEnabled then
+            PS.previewEnabled = true
             previewModeIndex = 2
         else
             previewModeIndex = (previewModeIndex % #PREVIEW_MODES) + 1
         end
-        PB.RefreshPreview()
+        PS.RefreshPreview()
     end)
     controls.cyclePreviewButton = cycleBtn
 
@@ -1619,7 +1619,7 @@ function PB.InitOptions()
     end
     resetColorsBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
-        PB.ResetColors()
+        PS.ResetColors()
     end)
     controls.resetColorsButton = resetColorsBtn
 
@@ -1657,12 +1657,12 @@ function PB.InitOptions()
     -- Modern Settings API & legacy InterfaceOptions callbacks
     panel.OnDefault = function()
         CloseDropdownMenu()
-        PB.ResetDefaults()
+        PS.ResetDefaults()
     end
     panel.default = panel.OnDefault
 
     panel.OnRefresh = function()
-        PB.RefreshOptionsUI()
+        PS.RefreshOptionsUI()
         UpdateOptionsScrollLayout()
     end
     panel.refresh = panel.OnRefresh
@@ -1671,7 +1671,7 @@ function PB.InitOptions()
     panel:SetScript("OnSizeChanged", UpdateOptionsScrollLayout)
 
     panel:SetScript("OnShow", function()
-        PB.RefreshOptionsUI()
+        PS.RefreshOptionsUI()
         UpdateOptionsScrollLayout()
         if C_Timer and C_Timer.After then
             C_Timer.After(0, UpdateOptionsScrollLayout)
@@ -1681,9 +1681,9 @@ function PB.InitOptions()
     panel:SetScript("OnHide", function()
         CloseDropdownMenu()
         previewModeIndex = 1
-        if PB.previewEnabled then
-            PB.previewEnabled = false
-            PB.RefreshPreview()
+        if PS.previewEnabled then
+            PS.previewEnabled = false
+            PS.RefreshPreview()
         end
         if optionsScrollBar then
             optionsScrollBar:SetValue(0)
@@ -1691,35 +1691,35 @@ function PB.InitOptions()
     end)
 
     if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-        local category = Settings.RegisterCanvasLayoutCategory(panel, "PetBeacon")
+        local category = Settings.RegisterCanvasLayoutCategory(panel, "PetSigil")
         if not category.ID then
-            category.ID = "PetBeacon"
+            category.ID = "PetSigil"
         end
         Settings.RegisterAddOnCategory(category)
-        PB.settingsCategory = category
+        PS.settingsCategory = category
     elseif InterfaceOptions_AddCategory then
         InterfaceOptions_AddCategory(panel)
     end
 
     optionsPanel = panel
-    PB.RefreshOptionsUI()
+    PS.RefreshOptionsUI()
     return panel
 end
 
-function PB.OpenOptions()
-    if not PB.isSupportedClass then
-        print(PB.PREFIX .. ": Active on Warlock and Hunter characters only.")
+function PS.OpenOptions()
+    if not PS.isSupportedClass then
+        print(PS.PREFIX .. ": Active on Warlock and Hunter characters only.")
         return
     end
 
     if not optionsPanel then
-        PB.InitOptions()
+        PS.InitOptions()
     end
 
-    if Settings and Settings.OpenToCategory and PB.settingsCategory then
-        local ok = pcall(Settings.OpenToCategory, PB.settingsCategory:GetID())
+    if Settings and Settings.OpenToCategory and PS.settingsCategory then
+        local ok = pcall(Settings.OpenToCategory, PS.settingsCategory:GetID())
         if not ok then
-            print(PB.PREFIX .. ": Unable to open Options panel right now (try again out of combat).")
+            print(PS.PREFIX .. ": Unable to open Options panel right now (try again out of combat).")
         end
     elseif InterfaceOptionsFrame_OpenToCategory then
         InterfaceOptionsFrame_OpenToCategory(optionsPanel)

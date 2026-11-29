@@ -1,5 +1,5 @@
--- PetBeacon: Class gate (Warlock & Hunter), event dispatch, range ticker, and /pb slash commands
-local _, PB = ...
+-- PetSigil: Class gate (Warlock & Hunter), event dispatch, range ticker, and /psi slash commands
+local _, PS = ...
 
 local TICK_INTERVAL = 0.15
 
@@ -14,13 +14,13 @@ local function StopTicker()
 end
 
 local function SyncTickerState()
-    if PB.isSupportedClass and PB.db and PB.db.enabled and PB.HasActivePet() then
+    if PS.isSupportedClass and PS.db and PS.db.enabled and PS.HasActivePet() then
         if not pollTicker then
             pollTicker = C_Timer.NewTicker(TICK_INTERVAL, function()
-                PB.SyncMountedPetState()
-                PB.RefreshBeacon(false)
-                if PB.previewEnabled then
-                    PB.RefreshPreview()
+                PS.SyncMountedPetState()
+                PS.RefreshBeacon(false)
+                if PS.previewEnabled then
+                    PS.RefreshPreview()
                 end
             end)
         end
@@ -29,56 +29,56 @@ local function SyncTickerState()
     end
 end
 
-PB.SyncTickerState = SyncTickerState
+PS.SyncTickerState = SyncTickerState
 
 local function SchedulePetRefresh(forceLayout)
-    PB.SyncMountedPetState()
-    PB.RefreshBeacon(forceLayout)
+    PS.SyncMountedPetState()
+    PS.RefreshBeacon(forceLayout)
     SyncTickerState()
-    if PB.previewEnabled then
-        PB.RefreshPreview()
+    if PS.previewEnabled then
+        PS.RefreshPreview()
     end
 end
 
 local function RegisterSlashCommands()
-    SLASH_PETBEACON1 = "/pb"
-    SLASH_PETBEACON2 = "/petbeacon"
-    SlashCmdList["PETBEACON"] = function(msg)
+    SLASH_PETSIGIL1 = "/psi"
+    SLASH_PETSIGIL2 = "/petsigil"
+    SlashCmdList["PETSIGIL"] = function(msg)
         local cmd = string.lower(string.match(msg or "", "^%s*(%S*)") or "")
         if cmd == "" then
-            PB.OpenOptions()
+            PS.OpenOptions()
             return
         end
 
-        if not PB.isSupportedClass then
-            print(PB.PREFIX .. ": Active on Warlock and Hunter characters only.")
+        if not PS.isSupportedClass then
+            print(PS.PREFIX .. ": Active on Warlock and Hunter characters only.")
             return
         end
 
         if cmd == "unlock" then
             local enabledNow = false
-            if PB.db and not PB.db.fallbackEnabled then
-                PB.SetSetting("fallbackEnabled", true)
+            if PS.db and not PS.db.fallbackEnabled then
+                PS.SetSetting("fallbackEnabled", true)
                 enabledNow = true
             end
-            PB.SetFallbackLocked(false)
+            PS.SetFallbackLocked(false)
             if enabledNow then
-                print(PB.PREFIX .. ": Static fallback enabled & unlocked. Drag the mover, then Right-Click it or run /pb lock.")
+                print(PS.PREFIX .. ": Static fallback enabled & unlocked. Drag the mover, then Right-Click it or run /psi lock.")
             else
-                print(PB.PREFIX .. ": Static fallback position unlocked. Drag the mover, then Right-Click it or run /pb lock.")
+                print(PS.PREFIX .. ": Static fallback position unlocked. Drag the mover, then Right-Click it or run /psi lock.")
             end
         elseif cmd == "lock" then
-            PB.SetFallbackLocked(true)
-            print(PB.PREFIX .. ": Static fallback position locked.")
+            PS.SetFallbackLocked(true)
+            print(PS.PREFIX .. ": Static fallback position locked.")
         elseif cmd == "resetpos" then
-            PB.ResetFallbackPosition()
-            print(PB.PREFIX .. ": Static fallback position reset to default.")
+            PS.ResetFallbackPosition()
+            print(PS.PREFIX .. ": Static fallback position reset to default.")
         elseif cmd == "status" then
-            if PB.GetBeaconDebugSummary then
-                print(PB.PREFIX .. ": " .. PB.GetBeaconDebugSummary())
+            if PS.GetBeaconDebugSummary then
+                print(PS.PREFIX .. ": " .. PS.GetBeaconDebugSummary())
             end
         else
-            print(PB.PREFIX .. ": Commands — /pb (Options), /pb unlock, /pb lock, /pb resetpos")
+            print(PS.PREFIX .. ": Commands — /psi (Options), /psi unlock, /psi lock, /psi resetpos")
         end
     end
 end
@@ -111,38 +111,38 @@ end
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_LOGIN" then
-        PB.playerClass = PB.GetPlayerClass()
-        PB.isSupportedClass = PB.IsSupportedClass()
+        PS.playerClass = PS.GetPlayerClass()
+        PS.isSupportedClass = PS.IsSupportedClass()
         RegisterSlashCommands()
 
         -- Stay completely dormant on unsupported classes
-        if not PB.isSupportedClass then
+        if not PS.isSupportedClass then
             eventFrame:UnregisterAllEvents()
             return
         end
 
-        PB.InitDB()
-        PB.DetectEllesmereUI()
-        PB.InstallNamePlateDriverHooks()
-        PB.InitOptions()
-        PB.SyncFallbackMover()
+        PS.InitDB()
+        PS.DetectEllesmereUI()
+        PS.InstallNamePlateDriverHooks()
+        PS.InitOptions()
+        PS.SyncFallbackMover()
         RegisterPetEvents()
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
-            PB.SyncFallbackMover()
+            PS.SyncFallbackMover()
         end)
         return
     end
 
-    if not PB.isSupportedClass then
+    if not PS.isSupportedClass then
         return
     end
 
     if event == "UNIT_PET" then
-        if PB.IsSafeValue(arg1) and arg1 == "player" then
-            PB.petPlateUnit = nil
-            PB.petIdleSince = nil
+        if PS.IsSafeValue(arg1) and arg1 == "player" then
+            PS.petPlateUnit = nil
+            PS.petIdleSince = nil
             SchedulePetRefresh(true)
             C_Timer.After(0.05, function()
                 SchedulePetRefresh(true)
@@ -150,88 +150,88 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS"
         or event == "UNIT_AURA" or event == "UNIT_TARGET" then
-        if PB.IsSafeValue(arg1) and arg1 == "pet" then
+        if PS.IsSafeValue(arg1) and arg1 == "pet" then
             SchedulePetRefresh(false)
         end
     elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE"
         or event == "PET_ATTACK_START" or event == "PET_ATTACK_STOP" then
         SchedulePetRefresh(false)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
-        if PB.IsSafeValue(arg1) and arg1 then
+        if PS.IsSafeValue(arg1) and arg1 then
             local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
-            if ok and ((PB.IsSafeValue(isPet) and isPet) or not PB.IsSafeValue(isPet)) then
-                if PB.IsSafeValue(isPet) and isPet then
-                    PB.petPlateUnit = arg1
+            if ok and ((PS.IsSafeValue(isPet) and isPet) or not PS.IsSafeValue(isPet)) then
+                if PS.IsSafeValue(isPet) and isPet then
+                    PS.petPlateUnit = arg1
                 end
                 SchedulePetRefresh(true)
                 -- Catch addon child frames (e.g. EllesmereUINameplates FriendlyFrame / overlay)
-                -- attached by handlers that run after PetBeacon on the same event
+                -- attached by handlers that run after PetSigil on the same event
                 C_Timer.After(0, function()
-                    PB.RefreshBeacon(false)
+                    PS.RefreshBeacon(false)
                 end)
-                if PB.RefreshStatusNote then
-                    PB.RefreshStatusNote()
+                if PS.RefreshStatusNote then
+                    PS.RefreshStatusNote()
                 end
             end
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
-        if PB.IsSafeValue(arg1) and arg1 then
-            local isTracked = (arg1 == PB.petPlateUnit)
+        if PS.IsSafeValue(arg1) and arg1 then
+            local isTracked = (arg1 == PS.petPlateUnit)
             if not isTracked then
                 local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
-                if ok and ((PB.IsSafeValue(isPet) and isPet) or not PB.IsSafeValue(isPet)) then
+                if ok and ((PS.IsSafeValue(isPet) and isPet) or not PS.IsSafeValue(isPet)) then
                     isTracked = true
                 end
             end
             if isTracked then
-                PB.CaptureWorldBeaconPosition()
-                if arg1 == PB.petPlateUnit then
-                    PB.petPlateUnit = nil
+                PS.CaptureWorldBeaconPosition()
+                if arg1 == PS.petPlateUnit then
+                    PS.petPlateUnit = nil
                 end
-                PB.RestorePetNamePlate()
+                PS.RestorePetNamePlate()
                 SchedulePetRefresh(false)
             end
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
-        if PB.db and PB.db.enabled and PB.db.hidePetNameplate and PB.HasActivePet() then
-            PB.RefreshBeacon(false)
+        if PS.db and PS.db.enabled and PS.db.hidePetNameplate and PS.HasActivePet() then
+            PS.RefreshBeacon(false)
             -- EllesmereUINameplates runs a C_Timer.After(0) name-only overlay pass on target change
             C_Timer.After(0, function()
-                PB.RefreshBeacon(false)
+                PS.RefreshBeacon(false)
             end)
         end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
-        PB.petPlateUnit = nil
-        PB.petIdleSince = nil
+        PS.petPlateUnit = nil
+        PS.petIdleSince = nil
         if event == "PLAYER_ENTERING_WORLD" then
-            PB.ClearWorldPositionHistory()
-            if PB.ResetBeaconTransitionTracking then
-                PB.ResetBeaconTransitionTracking()
+            PS.ClearWorldPositionHistory()
+            if PS.ResetBeaconTransitionTracking then
+                PS.ResetBeaconTransitionTracking()
             end
         end
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
-            PB.SyncFallbackMover()
-            if PB.RefreshStatusNote then
-                PB.RefreshStatusNote()
+            PS.SyncFallbackMover()
+            if PS.RefreshStatusNote then
+                PS.RefreshStatusNote()
             end
         end)
         if event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
-            C_Timer.After((PB.DISMOUNT_SETTLE_SECONDS or 0.25) + 0.05, function()
+            C_Timer.After((PS.DISMOUNT_SETTLE_SECONDS or 0.25) + 0.05, function()
                 SchedulePetRefresh(false)
             end)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         SchedulePetRefresh(false)
     elseif event == "PLAYER_REGEN_ENABLED" then
-        PB.petIdleSince = nil
+        PS.petIdleSince = nil
         SchedulePetRefresh(false)
     elseif event == "CVAR_UPDATE" then
         if type(arg1) == "string" and string.find(string.lower(arg1), "nameplate", 1, true) then
             SchedulePetRefresh(true)
-            if PB.RefreshStatusNote then
-                PB.RefreshStatusNote()
+            if PS.RefreshStatusNote then
+                PS.RefreshStatusNote()
             end
         end
     end

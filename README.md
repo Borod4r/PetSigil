@@ -1,19 +1,19 @@
-# PetBeacon
+# PetSigil
 
 A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Forever (`1.60.1` / Interface `16001`)** that displays a customizable circular tracking beacon directly above your active **Warlock** or **Hunter** pet in 3D world space—with an automatic draggable **Static Fallback** position for instances and off-screen pets—and can hide your own pet's Blizzard or **EllesmereUI Nameplates** plate so only the beacon appears.
 
 - **Zero external dependencies**
 - **Warlock & Hunter only:** Stays completely dormant on other classes (no runtime events, frames, or Options panel registered)
-- **Account-wide profiles:** Stored in `PetBeaconDB` so characters can share a profile or use separate per-character/per-class profiles (migrates legacy v1 settings automatically)
+- **Account-wide profiles:** Stored in `PetSigilDB` so characters can share a profile or use separate per-character/per-class profiles (includes automatic one-time migration from legacy `PetBeaconDB` and v1 flat settings)
 
 ---
 
 ## Features
 
 - **World-Space Circular Beacon:** Floats centered above your active demon or Hunter pet's nameplate anchor, strictly click-through (`EnableMouse(false)`), rendered on the `BACKGROUND` strata behind unit frames, bags, menus, and tooltips, and clamped to the nearest visible screen edge whenever the pet steps slightly off-screen while its nameplate is still tracked.
-- **Static Fallback Beacon (Instances & Off-Screen):** Enabled by default (can be disabled per profile). Whenever your active pet's nameplate is unavailable—inside dungeons/raids/PvP instances where friendly nameplates are restricted, behind your camera, beyond draw distance, or with Friendly Nameplates disabled—PetBeacon smoothly displays the exact same beacon (sharing size, opacity, icon, status rings, pulses, badges, and dimming) at a configurable screen position on the `MEDIUM` strata:
-  - **0.3-Second Open-World Hold & Fade Transition:** When a live open-world nameplate disappears, PetBeacon detaches cleanly and holds the beacon at its last screen position for `0.3 seconds` before fading out and fading in at the static position (and fades back onto the nameplate when it returns). Entering an instance or playing with Friendly Nameplates off transitions directly to the static position.
-  - **Draggable & Lockable Mover:** Locked and strictly click-through by default. Click **Unlock Position** in Options or run `/pb unlock` to display a draggable mover anywhere on screen (even outside instances, in combat, or without a pet summoned); it stays unlocked across reloads until locked via **Right-Click** on the mover, **Lock Position** in Options, or `/pb lock`.
+- **Static Fallback Beacon (Instances & Off-Screen):** Enabled by default (can be disabled per profile). Whenever your active pet's nameplate is unavailable—inside dungeons/raids/PvP instances where friendly nameplates are restricted, behind your camera, beyond draw distance, or with Friendly Nameplates disabled—PetSigil smoothly displays the exact same beacon (sharing size, opacity, icon, status rings, pulses, badges, and dimming) at a configurable screen position on the `MEDIUM` strata:
+  - **0.3-Second Open-World Hold & Fade Transition:** When a live open-world nameplate disappears, PetSigil detaches cleanly and holds the beacon at its last screen position for `0.3 seconds` before fading out and fading in at the static position (and fades back onto the nameplate when it returns). Entering an instance or playing with Friendly Nameplates off transitions directly to the static position.
+  - **Draggable & Lockable Mover:** Locked and strictly click-through by default. Click **Unlock Position** in Options or run `/psi unlock` to display a draggable mover anywhere on screen (even outside instances, in combat, or without a pet summoned); it stays unlocked across reloads until locked via **Right-Click** on the mover, **Lock Position** in Options, or `/psi lock`.
 - **Dynamic Pet or Static Icon:**
   - **Warlock:** Automatically displays crisp summon/ability icons for **Imp**, **Voidwalker**, **Succubus/Incubus**, **Felhunter**, **Felguard**, **Infernal**, **Doomguard**, and **Enslaved Demons**, or locks to a static **Warlock Class Crest** marker.
   - **Hunter:** Automatically displays your active beast family's icon via `GetPetIcon()` (falling back to **Call Pet** in preview), or locks to a static **Hunter Class Crest** marker.
@@ -28,24 +28,24 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
 | **5 (Default)** | **Normal / Assist** | Pet is alive, healthy, and not attacking, Passive, or Defensive | **Class Color** (**Warlock Violet** `#AD5CFA` / **Hunter Green** `#AAD372`) static ring at configured opacity (default `95%`; `55%` when Out of Range); can be overridden manually per profile |
 
   - **Out of Range Modifier:** When your pet moves beyond range (~28 yd out of combat; hybrid combat-safe check in combat), any non-urgent static ring (**Normal**, **Defensive**, **Attacking**, or **Passive** out of combat / Phase-Shifted) dims to `55%` opacity (capped by your Normal Opacity) while preserving its active status color. Urgent pulsing alerts (**Low Health** and **Passive in combat**) stay at `100%` opacity.
-  - **Mounted Modifier & Stance Memory:** While mounted (or on a flight path), PetBeacon remembers your pet's last unmounted stance (**Assist**, **Defensive**, or **Passive**; persisted per character across reloads) instead of switching to WoW's mount-forced Passive state, and dims non-urgent static rings to `45%` opacity (capped by your Normal Opacity) to indicate your pet will not respond to commands until dismounted. Passive stays static while mounted (no combat pulse while riding past mobs), Idle-in-Combat is suppressed, and a brief `0.25s` dismount settle window prevents flickering while WoW restores the pet bar; urgent **Low Health** alerts (`100%` pulsing) and **CC** badges still display normally.
+  - **Mounted Modifier & Stance Memory:** While mounted (or on a flight path), PetSigil remembers your pet's last unmounted stance (**Assist**, **Defensive**, or **Passive**; persisted per character across reloads) instead of switching to WoW's mount-forced Passive state, and dims non-urgent static rings to `45%` opacity (capped by your Normal Opacity) to indicate your pet will not respond to commands until dismounted. Passive stays static while mounted (no combat pulse while riding past mobs), Idle-in-Combat is suppressed, and a brief `0.25s` dismount settle window prevents flickering while WoW restores the pet bar; urgent **Low Health** alerts (`100%` pulsing) and **CC** badges still display normally.
   - **State-Change Single Pulse (Optional, On by Default):** Plays a brief, snappier single halo + ring glow pulse (`0.58s`, distinct from the heavier `1.05s` continuous urgent pulse) whenever the ring switches to a different non-urgent state—including confirming when healed out of **Low Health** or switching off combat **Passive** (staying Passive while leaving combat stops pulsing quietly). Suppressed on initial appearance (login, summon, zoning), while mounted, and across `WORLD` ↔ `STATIC` fallback transitions, with a `0.25s` in-combat target-swap debounce when leaving **Attacking** so rapid target switches do not double-pulse (exiting combat pulses immediately).
 
 - **Top-Right Combat & CC Corner Badges:** Proportionally scaled circular badge (`~44%` of beacon diameter, clamped to `10–24 px`) with a dark contrast outline and minimalist monochrome glyph at the beacon's top-right edge that stacks cleanly with the status rings (so CC or Idle alerts remain readable alongside Low Health, Attacking, or Out of Range). When **Pulse on State Change** is enabled, appearing badges also fire an independent mini expanding halo (`0.55s`) in the badge's color directly behind the corner badge so it remains visible even during continuous Low Health or combat Passive pulsing. The inner icon automatically switches between dark ink (`#0A0810`) on bright badge fills and white (`#FFFFFF`) on dark fills for contrast, and falls back to a plain colored dot on tiny beacons (`badge < 12 px`):
   - **Pet CC'd (Default Cyan `#38D9FF` Spiral Badge):** Displays a bold spiral icon when your pet is stunned, feared, banished, polymorphed, or otherwise crowd-controlled. Overrides the Idle badge.
   - **Idle in Combat (Default Yellow `#FFD629` Clock Badge):** Displays minimalist clock hands (using the circular badge itself as the clock face) when you are in combat and your pet has no target / isn't attacking for `2 seconds`. Automatically suppressed while Passive, CC'd, mounted, or on a Phase-Shifted Imp.
 - **Account-Wide Profiles:** Switch between profiles per character, share one profile across all characters (with automatic class-colored Normal/Assist ring unless manually overridden), create fresh profiles (**New**), clone the active profile (**Copy**), or **Delete** custom profiles directly in Options.
-- **Own-Pet Nameplate Hiding & EllesmereUI Compatibility:** Enabled by default (**Hide Own Pet Nameplate**), cleanly suppresses only your own pet's nameplate—supporting Blizzard Default, **EllesmereUI Nameplates** (both Health-Bar and Name-Only modes), and other nameplate addons—so only PetBeacon shows (even while targeted). Automatically restores pooled/recycled frames on unit removal, pet dismissal, or disable, and never alters client CVars or other units' nameplates.
+- **Own-Pet Nameplate Hiding & EllesmereUI Compatibility:** Enabled by default (**Hide Own Pet Nameplate**), cleanly suppresses only your own pet's nameplate—supporting Blizzard Default, **EllesmereUI Nameplates** (both Health-Bar and Name-Only modes), and other nameplate addons—so only PetSigil shows (even while targeted). Automatically restores pooled/recycled frames on unit removal, pet dismissal, or disable, and never alters client CVars or other units' nameplates.
 - **Automatic Lifecycle Handling:** Cleanly appears and hides across summoning/calling, dismissing, enslaving, mounting, flight paths, pet death, and zone transitions.
 
 ---
 
 ## Installation
 
-1. Copy the `PetBeacon/` folder from this repository into your WoW Forever `Interface/AddOns/` directory:
+1. Copy the `PetSigil/` folder from this repository into your WoW Forever `Interface/AddOns/` directory:
    ```text
-   <WoW Forever>/Interface/AddOns/PetBeacon/
-   ├── PetBeacon.toc
+   <WoW Forever>/Interface/AddOns/PetSigil/
+   ├── PetSigil.toc
    ├── Core.lua
    ├── Profiles.lua
    ├── Beacon.lua
@@ -56,28 +56,29 @@ A lightweight, standalone World of Warcraft UI addon for **World of Warcraft: Fo
        ├── BadgeIdle.tga
        └── Icon.tga
    ```
-2. Restart the game or run `/reload`.
-3. For 3D world-space tracking above your pet, ensure **Friendly Nameplates** (and Friendly Pet/Minion Nameplates) are enabled in WoW's interface options (default keybind: `Shift+V`). When disabled—or inside instances where friendly nameplates are restricted—the **Static Fallback** beacon takes over automatically (unless disabled in Options).
+2. *(Upgrading from PetBeacon?)* To carry over your existing profiles and settings automatically, copy `WTF/Account/<ACCOUNT>/SavedVariables/PetBeacon.lua` to `PetSigil.lua` (or log in once with both addons enabled, then remove `PetBeacon`). PetSigil performs a non-destructive one-time migration from `PetBeaconDB` into `PetSigilDB`.
+3. Restart the game or run `/reload`.
+4. For 3D world-space tracking above your pet, ensure **Friendly Nameplates** (and Friendly Pet/Minion Nameplates) are enabled in WoW's interface options (default keybind: `Shift+V`). When disabled—or inside instances where friendly nameplates are restricted—the **Static Fallback** beacon takes over automatically (unless disabled in Options).
 
 ---
 
 ## Configuration
 
-Open settings via **Esc → Options → Addons → PetBeacon**, or use the slash commands:
+Open settings via **Esc → Options → Addons → PetSigil**, or use the slash commands:
 
-- `/pb` — Opens **Options → Addons → PetBeacon** directly (prints a Warlock & Hunter-only notice on unsupported classes)
-- `/petbeacon` — Alias for `/pb`
-- `/pb unlock` — Unlocks the **Static Fallback** mover so you can drag it anywhere on screen (enables Static Fallback if it was disabled)
-- `/pb lock` — Locks the **Static Fallback** position and restores click-through behavior
-- `/pb resetpos` — Resets the **Static Fallback** position to its default screen location (`X: 0, Y: -140`)
+- `/psi` — Opens **Options → Addons → PetSigil** directly (prints a Warlock & Hunter-only notice on unsupported classes)
+- `/petsigil` — Alias for `/psi`
+- `/psi unlock` — Unlocks the **Static Fallback** mover so you can drag it anywhere on screen (enables Static Fallback if it was disabled)
+- `/psi lock` — Locks the **Static Fallback** position and restores click-through behavior
+- `/psi resetpos` — Resets the **Static Fallback** position to its default screen location (`X: 0, Y: -140`)
 
-All changes apply immediately in real time and persist in `PetBeaconDB` (account-wide profiles mapped per character). Clicking the native **Defaults** button resets only the currently active profile to factory values.
+All changes apply immediately in real time and persist in `PetSigilDB` (account-wide profiles mapped per character). Clicking the native **Defaults** button resets only the currently active profile to factory values.
 
 | Setting | Control | Default | Range / Options | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | **Profile** | Dropdown + `New` / `Copy` / `Delete` | `Default` | Any saved profile (`Default` protected) | Selects which profile this character uses, creates a fresh profile, copies the active profile, or deletes custom profiles (reassigning any characters on it back to `Default`). |
-| **Enable PetBeacon** | Checkbox | Checked | On / Off | Globally enables or disables PetBeacon (unchecking also restores your pet's nameplate and hides the fallback mover). |
-| **Hide Own Pet Nameplate** | Checkbox | Checked | On / Off | Hides your own pet's Blizzard or EllesmereUI nameplate while PetBeacon is enabled so only the beacon appears. |
+| **Enable PetSigil** | Checkbox | Checked | On / Off | Globally enables or disables PetSigil (unchecking also restores your pet's nameplate and hides the fallback mover). |
+| **Hide Own Pet Nameplate** | Checkbox | Checked | On / Off | Hides your own pet's Blizzard or EllesmereUI nameplate while PetSigil is enabled so only the beacon appears. |
 | **Show CC Badge** | Checkbox | Checked | On / Off | Displays a top-right spiral corner badge (default cyan) when your pet is crowd-controlled. |
 | **Show Idle in Combat Badge** | Checkbox | Checked | On / Off | Displays a top-right clock corner badge (default yellow) when you are in combat and your pet is idle for `2 seconds` (ignored while Passive, CC'd, mounted, or on a Phase-Shifted Imp). |
 | **Pulse on State Change** | Checkbox | Checked | On / Off | Plays a brief single halo pulse (`0.58s`) whenever your pet's ring state changes, plus an independent mini-halo (`0.55s`) behind the top-right badge when CC or Idle appears (skipped on initial summon/zoning and while mounted, with a `0.25s` in-combat target-swap debounce when leaving Attacking). |
@@ -90,7 +91,7 @@ All changes apply immediately in real time and persist in `PetBeaconDB` (account
 | **Preview / Cycle State** | Toggle & Cycle Buttons | Off (`Live`) | `Live`, `Normal / Assist`, `Defensive`, `Attacking`, `Out of Range`, `Mounted`, `Low Health`, `Passive`, `Passive (Combat)`, `CC'd`, `Idle` | Displays an unobstructed preview inside the Options panel (dimming the mock nameplate with a `(Hidden)` label when **Hide Own Pet Nameplate** is checked) and lets you cycle through all ring and corner badge states (including single state-change pulses when enabled); automatically resets to Off (`Live`) when the Options window closes. |
 | **Ring & Badge Colors** | Clickable Swatches + `Reset Colors` | Amber / Red / Gray / Shield Blue / Class Color; Cyan / Yellow | Native WoW Color Picker | Interactive legend below Live Preview for customizing all 5 ring colors and 2 circular icon-badge colors (with live auto-contrast icon tinting) alongside Live Preview updates; **Reset Colors** (or native **Defaults**) restores factory colors (returning Normal / Assist to automatic class color). |
 | **Static Fallback (Instances / No Nameplate)** | Checkbox | Checked | On / Off | Displays the beacon at a configurable static screen position whenever your pet's nameplate is unavailable (after a `0.3s` hold in open world with fade-out/fade-in transition). Uncheck to hide the beacon whenever no nameplate is available. |
-| **Unlock / Lock Position & Reset Position** | Toggle & Reset Buttons | Locked (`X: 0, Y: -140`) | Screen-clamped center offset | Unlocks a draggable mover on screen (also via `/pb unlock`; Right-Click mover or `/pb lock` to lock; `/pb resetpos` to restore default center offset). Position and lock state persist per profile across reloads. |
+| **Unlock / Lock Position & Reset Position** | Toggle & Reset Buttons | Locked (`X: 0, Y: -140`) | Screen-clamped center offset | Unlocks a draggable mover on screen (also via `/psi unlock`; Right-Click mover or `/psi lock` to lock; `/psi resetpos` to restore default center offset). Position and lock state persist per profile across reloads. |
 
 The Options panel also displays a live status banner indicating whether Friendly Nameplates (and Friendly Pet/Minion Nameplates) are active, disabled, or restricted by an instance—noting when **Static Fallback** is handling display—detects **EllesmereUI Nameplates** (`EllesmereUINameplates`) when loaded, and tailors setup guidance accordingly.
 
@@ -98,21 +99,21 @@ The Options panel also displays a live status banner indicating whether Friendly
 
 ## Architecture
 
-Load order defined in `PetBeacon/PetBeacon.toc` (foundation → domain → presentation → wiring):
+Load order defined in `PetSigil/PetSigil.toc` (foundation → domain → presentation → wiring):
 
 1. `Core.lua` — Shared constants/defaults (including Static Fallback defaults, hold/fade timings, and `0.25s` Attacking-leave pulse debounce), `WARLOCK`/`HUNTER` class configuration, badge icon texture paths and relative-luminance auto-contrast helper, dynamic/static pet icon resolution, Low-HP/Attacking/combat-aware Passive/Defensive/mounted/range state evaluation (with pre-mount stance memory and dismount settle grace), CC & Idle-in-Combat badge detection (with Phase Shift check and `2s` grace timer), EllesmereUI detection, and fallback-aware nameplate CVar status helpers.
-2. `Profiles.lua` — Account-wide `PetBeaconDB` profile storage (`schemaVersion = 2`) with seamless v1 flat-table migration, per-character active profile assignments and remembered pre-mount pet stance (`charState`), profile CRUD (`SelectProfile`, `CreateProfile`, `DeleteProfile`), class-default Normal ring resolution, and setting/color/static-fallback position & lock mutators.
+2. `Profiles.lua` — Account-wide `PetSigilDB` profile storage (`schemaVersion = 2`) with seamless one-time migration from legacy `PetBeaconDB` and v1 flat tables, per-character active profile assignments and remembered pre-mount pet stance (`charState`), profile CRUD (`SelectProfile`, `CreateProfile`, `DeleteProfile`), class-default Normal ring resolution, and setting/color/static-fallback position & lock mutators.
 3. `Beacon.lua` — Circular masked beacon widget factory, ring contrast outline, layered alert & one-shot state-change pulse animations (supporting dynamic custom colors, secret-value Low Health overlays, `0.25s` Attacking-leave target-swap debounce, and an independent mini-halo behind the corner badge), top-right circular icon-badge overlay (with tiny-beacon plain-dot fallback), `UIParent`-parented wrapper container managing world-space anchoring (`BACKGROUND`), `0.3s` open-world hold, secret-safe fade-out/fade-in transitions, static fallback positioning (`MEDIUM`), draggable/lockable mover (`HIGH`), and safe own-pet nameplate suppression/restoration (including `NamePlateDriverFrame` hooks).
-4. `Options.lua` — Native **Options → Addons → PetBeacon** panel with auto-hiding vertical scrollbar when content exceeds the window height, Profile selector bar with `New` / `Copy` / `Delete` popups, checkboxes/sliders/dropdown controls (including **Pulse on State Change**), tall embedded live preview stage with state cycling (hidden-plate ghost preview and live transition pulse previews), interactive color swatch pickers (with circular spiral/clock badge previews and **Reset Colors**), full-width **Static Fallback** bar (toggle, Unlock/Lock, and Reset Position), EllesmereUI-aware status banner, and **Defaults** callback.
-5. `Events.lua` — Warlock & Hunter class gate, event dispatcher (including pet aura/target, `PET_ATTACK_START`/`PET_ATTACK_STOP`, nameplate removal position capture, zone-transition history & pulse-tracking reset, and target-change suppression sync), lightweight `0.15s` active-pet polling ticker, and `/pb` / `/petbeacon` slash commands (`unlock`, `lock`, `resetpos`).
-6. `Textures/` — Bundled 64×64 32-bit uncompressed `.tga` assets: `Icon.tga` (circular AddOn List icon declared via `## IconTexture` in `PetBeacon.toc`), plus monochrome corner-badge glyphs (`BadgeCC.tga` spiral and `BadgeIdle.tga` clock hands) tinted dynamically via `SetVertexColor`.
+4. `Options.lua` — Native **Options → Addons → PetSigil** panel with auto-hiding vertical scrollbar when content exceeds the window height, Profile selector bar with `New` / `Copy` / `Delete` popups, checkboxes/sliders/dropdown controls (including **Pulse on State Change**), tall embedded live preview stage with state cycling (hidden-plate ghost preview and live transition pulse previews), interactive color swatch pickers (with circular spiral/clock badge previews and **Reset Colors**), full-width **Static Fallback** bar (toggle, Unlock/Lock, and Reset Position), EllesmereUI-aware status banner, and **Defaults** callback.
+5. `Events.lua` — Warlock & Hunter class gate, event dispatcher (including pet aura/target, `PET_ATTACK_START`/`PET_ATTACK_STOP`, nameplate removal position capture, zone-transition history & pulse-tracking reset, and target-change suppression sync), lightweight `0.15s` active-pet polling ticker, and `/psi` / `/petsigil` slash commands (`unlock`, `lock`, `resetpos`).
+6. `Textures/` — Bundled 64×64 32-bit uncompressed `.tga` assets: `Icon.tga` (circular AddOn List icon declared via `## IconTexture` in `PetSigil.toc`), plus monochrome corner-badge glyphs (`BadgeCC.tga` spiral and `BadgeIdle.tga` clock hands) tinted dynamically via `SetVertexColor`.
 
 ---
 
 ## Known Constraints & Edge Cases
 
-- **Friendly Nameplate Prerequisite (3D Tracking):** Because PetBeacon never overrides client CVars or EllesmereUI settings automatically, 3D world-space anchoring above your pet requires Friendly Nameplates and Friendly Pet/Minion Nameplates to be enabled (in WoW Options or via **EllesmereUI** `/eui` when installed). Even when **Hide Own Pet Nameplate** is checked, WoW must still create the underlying pet nameplate so PetBeacon has a 3D anchor. When disabled, PetBeacon automatically uses the **Static Fallback** position (unless disabled in Options).
-- **Instance Friendly Nameplate Restrictions:** When the client marks friendly nameplates as protected/forbidden (`:IsForbidden()`) inside dungeons, raids, or PvP instances, PetBeacon leaves the forbidden plate untouched and seamlessly displays the beacon at your configured **Static Fallback** position (or hides cleanly if Static Fallback is disabled), updating the Options status banner accordingly.
+- **Friendly Nameplate Prerequisite (3D Tracking):** Because PetSigil never overrides client CVars or EllesmereUI settings automatically, 3D world-space anchoring above your pet requires Friendly Nameplates and Friendly Pet/Minion Nameplates to be enabled (in WoW Options or via **EllesmereUI** `/eui` when installed). Even when **Hide Own Pet Nameplate** is checked, WoW must still create the underlying pet nameplate so PetSigil has a 3D anchor. When disabled, PetSigil automatically uses the **Static Fallback** position (unless disabled in Options).
+- **Instance Friendly Nameplate Restrictions:** When the client marks friendly nameplates as protected/forbidden (`:IsForbidden()`) inside dungeons, raids, or PvP instances, PetSigil leaves the forbidden plate untouched and seamlessly displays the beacon at your configured **Static Fallback** position (or hides cleanly if Static Fallback is disabled), updating the Options status banner accordingly.
 - **Combat Range Detection:** Uses `CheckInteractDistance("pet", 4)` (~28 yd) out of combat and automatically switches to known friendly pet-targeted class spells during combat (`Unending Breath`, `Detect Invisibility`, `Health Funnel` on Warlock; `Mend Pet` on Hunter), falling back to `UnitInRange("pet")` when unavailable to avoid protected API blocks.
 - **Secret Values Compatibility:** Guards all pet health, unit, aura, target, and range queries with `issecretvalue` / `canaccessvalue` checks so client-protected secret values never raise Lua errors. When pet health is returned as a secret number, the Low Health amber alert ring, pulse, and opacity override are driven natively via `UnitHealthPercent` and `C_CurveUtil` step curves (falling back gracefully if curve APIs are unavailable), while static-fallback fade transitions run on a parent wrapper frame so secret beacon alphas are never interfered with; CC badge queries use `C_UnitAuras` (`HARMFUL|CROWD_CONTROL`) cleanly without relying on secret aura textures.
-- **Camera & Crowd Culling:** While your pet is slightly past a screen edge and WoW still tracks its nameplate, PetBeacon clamps the beacon to the nearest visible screen edge so you can see where your pet is. Once the pet moves behind the camera, beyond nameplate draw distance, or is culled by the client's simultaneous nameplate cap (~40 units), PetBeacon holds for `0.3 seconds` and—if the nameplate has not returned—fades smoothly to the **Static Fallback** position (or hides immediately if Static Fallback is disabled).
+- **Camera & Crowd Culling:** While your pet is slightly past a screen edge and WoW still tracks its nameplate, PetSigil clamps the beacon to the nearest visible screen edge so you can see where your pet is. Once the pet moves behind the camera, beyond nameplate draw distance, or is culled by the client's simultaneous nameplate cap (~40 units), PetSigil holds for `0.3 seconds` and—if the nameplate has not returned—fades smoothly to the **Static Fallback** position (or hides immediately if Static Fallback is disabled).

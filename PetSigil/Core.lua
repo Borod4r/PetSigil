@@ -1,14 +1,14 @@
--- PetBeacon: Constants, class configuration, pet icon detection, status evaluation, and nameplate CVar checks
-local addonName, PB = ...
+-- PetSigil: Constants, class configuration, pet icon detection, status evaluation, and nameplate CVar checks
+local addonName, PS = ...
 
-PB.ADDON_NAME = addonName
-PB.PREFIX = "|cffb266ffPetBeacon|r"
+PS.ADDON_NAME = addonName
+PS.PREFIX = "|cffb266ffPetSigil|r"
 
-PB.ICON_STYLE_PET = "pet"
-PB.ICON_STYLE_DEMON = "demon" -- Legacy saved value alias migrated to PB.ICON_STYLE_PET
-PB.ICON_STYLE_STATIC = "static"
+PS.ICON_STYLE_PET = "pet"
+PS.ICON_STYLE_DEMON = "demon" -- Legacy saved value alias migrated to PS.ICON_STYLE_PET
+PS.ICON_STYLE_STATIC = "static"
 
-PB.DEFAULTS = {
+PS.DEFAULTS = {
     enabled = true,
     hidePetNameplate = true,
     showCCBadge = true,
@@ -18,7 +18,7 @@ PB.DEFAULTS = {
     fallbackLocked = true,
     fallbackX = 0,
     fallbackY = -140,
-    iconStyle = PB.ICON_STYLE_PET,
+    iconStyle = PS.ICON_STYLE_PET,
     size = 34,
     offsetY = 12,
     offsetX = 0,
@@ -26,12 +26,12 @@ PB.DEFAULTS = {
     lowHealthThreshold = 35,
 }
 
-PB.FALLBACK_POS_LIMIT = 4000
-PB.FALLBACK_HOLD_SECONDS = 0.3
-PB.FALLBACK_FADE_OUT_SECONDS = 0.16
-PB.FALLBACK_FADE_IN_SECONDS = 0.18
+PS.FALLBACK_POS_LIMIT = 4000
+PS.FALLBACK_HOLD_SECONDS = 0.3
+PS.FALLBACK_FADE_OUT_SECONDS = 0.16
+PS.FALLBACK_FADE_IN_SECONDS = 0.18
 
-PB.LIMITS = {
+PS.LIMITS = {
     size = { min = 16, max = 64, step = 1 },
     offsetY = { min = -50, max = 100, step = 1 },
     offsetX = { min = -50, max = 50, step = 1 },
@@ -39,7 +39,7 @@ PB.LIMITS = {
     lowHealthThreshold = { min = 0, max = 90, step = 5 },
 }
 
-PB.STATES = {
+PS.STATES = {
     LOW_HEALTH = "LOW_HEALTH",
     ATTACKING = "ATTACKING",
     PASSIVE = "PASSIVE",
@@ -47,90 +47,90 @@ PB.STATES = {
     NORMAL = "NORMAL",
 }
 
-PB.STANCES = {
+PS.STANCES = {
     ASSIST = "ASSIST",
     DEFENSIVE = "DEFENSIVE",
     PASSIVE = "PASSIVE",
 }
 
-PB.BADGES = {
+PS.BADGES = {
     NONE = "NONE",
     CC = "CC",
     IDLE = "IDLE",
 }
 
-PB.WARLOCK_DEFAULT_NORMAL_COLOR = { r = 0.68, g = 0.36, b = 0.98 }
-PB.HUNTER_DEFAULT_NORMAL_COLOR = { r = 0.67, g = 0.83, b = 0.45 }
+PS.WARLOCK_DEFAULT_NORMAL_COLOR = { r = 0.68, g = 0.36, b = 0.98 }
+PS.HUNTER_DEFAULT_NORMAL_COLOR = { r = 0.67, g = 0.83, b = 0.45 }
 
-PB.RING_COLORS = {
+PS.RING_COLORS = {
     LOW_HEALTH = { r = 1.00, g = 0.62, b = 0.08 },
     ATTACKING = { r = 1.00, g = 0.20, b = 0.20 },
     PASSIVE = { r = 0.62, g = 0.65, b = 0.70 },
     DEFENSIVE = { r = 0.18, g = 0.53, b = 1.00 },
-    NORMAL = PB.WARLOCK_DEFAULT_NORMAL_COLOR,
+    NORMAL = PS.WARLOCK_DEFAULT_NORMAL_COLOR,
 }
 
-PB.BADGE_COLORS = {
+PS.BADGE_COLORS = {
     CC = { r = 0.22, g = 0.85, b = 1.00 },
     IDLE = { r = 1.00, g = 0.84, b = 0.16 },
 }
 
 local BADGE_TEXTURE_PREFIX = "Interface\\AddOns\\" .. addonName .. "\\Textures\\"
 
-PB.BADGE_ICONS = {
+PS.BADGE_ICONS = {
     CC = BADGE_TEXTURE_PREFIX .. "BadgeCC.tga",
     IDLE = BADGE_TEXTURE_PREFIX .. "BadgeIdle.tga",
 }
 
-PB.BADGE_ICON_MIN_SIZE = 12
+PS.BADGE_ICON_MIN_SIZE = 12
 
 local BADGE_INK_DARK = { r = 0.04, g = 0.03, b = 0.06 }
 local BADGE_INK_LIGHT = { r = 1.00, g = 1.00, b = 1.00 }
 
-PB.OUT_OF_RANGE_ALPHA = 0.55
-PB.MOUNTED_ALPHA = 0.45
-PB.IDLE_GRACE_SECONDS = 2.0
-PB.DISMOUNT_SETTLE_SECONDS = 0.25
-PB.ATTACKING_LEAVE_DEBOUNCE_SECONDS = 0.25
+PS.OUT_OF_RANGE_ALPHA = 0.55
+PS.MOUNTED_ALPHA = 0.45
+PS.IDLE_GRACE_SECONDS = 2.0
+PS.DISMOUNT_SETTLE_SECONDS = 0.25
+PS.ATTACKING_LEAVE_DEBOUNCE_SECONDS = 0.25
 
-PB.SUPPORTED_CLASSES = {
+PS.SUPPORTED_CLASSES = {
     WARLOCK = true,
     HUNTER = true,
 }
 
 -- Mutable runtime state shared across modules
-PB.db = nil
-PB.activeProfileName = nil
-PB.characterKey = nil
-PB.playerClass = nil
-PB.isSupportedClass = false
-PB.petPlate = nil
-PB.petPlateUnit = nil
-PB.petPlateForbidden = false
-PB.beaconMode = "HIDDEN"
-PB.petIdleSince = nil
-PB.wasMounted = false
-PB.lastUnmountedStance = nil
-PB.lastUnmountedPassive = nil
-PB.dismountSettleUntil = nil
-PB.previewEnabled = false
-PB.settingsCategory = nil
-PB.ellesmereUIInstalled = false
-PB.ellesmereNameplatesLoaded = false
+PS.db = nil
+PS.activeProfileName = nil
+PS.characterKey = nil
+PS.playerClass = nil
+PS.isSupportedClass = false
+PS.petPlate = nil
+PS.petPlateUnit = nil
+PS.petPlateForbidden = false
+PS.beaconMode = "HIDDEN"
+PS.petIdleSince = nil
+PS.wasMounted = false
+PS.lastUnmountedStance = nil
+PS.lastUnmountedPassive = nil
+PS.dismountSettleUntil = nil
+PS.previewEnabled = false
+PS.settingsCategory = nil
+PS.ellesmereUIInstalled = false
+PS.ellesmereNameplatesLoaded = false
 
 local CIRCLE_MASK_PATH = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 local CLASS_CREST_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 local ICON_CROP_DEFAULT = { 0.08, 0.92, 0.08, 0.92 }
 local HUNTER_FALLBACK_ICON = { spellID = 883, fallback = "Interface\\Icons\\Ability_Hunter_BeastCall" }
 
-PB.CIRCLE_MASK_PATH = CIRCLE_MASK_PATH
+PS.CIRCLE_MASK_PATH = CIRCLE_MASK_PATH
 
 local CLASS_CONFIG = {
     WARLOCK = {
         className = "Warlock",
         petNoun = "demon",
         activePetLabel = "Active Demon",
-        normalColor = PB.WARLOCK_DEFAULT_NORMAL_COLOR,
+        normalColor = PS.WARLOCK_DEFAULT_NORMAL_COLOR,
         staticIconFallbackCoords = { 0.755, 0.975, 0.265, 0.485 },
         -- Combat-safe friendly Warlock range check spells (ordered closest to ~28 yd first)
         combatRangeSpells = {
@@ -146,7 +146,7 @@ local CLASS_CONFIG = {
         className = "Hunter",
         petNoun = "pet",
         activePetLabel = "Active Pet",
-        normalColor = PB.HUNTER_DEFAULT_NORMAL_COLOR,
+        normalColor = PS.HUNTER_DEFAULT_NORMAL_COLOR,
         staticIconFallbackCoords = { 0.015, 0.235, 0.265, 0.485 },
         -- Combat-safe friendly Hunter pet range check spells (falls back to UnitInRange)
         combatRangeSpells = {
@@ -240,7 +240,7 @@ local function IsSafeValue(val)
     return true
 end
 
-PB.IsSafeValue = IsSafeValue
+PS.IsSafeValue = IsSafeValue
 
 local function EnsureSecretLowHealthCurves(threshold, baseAlpha)
     if not (UnitHealthPercent and C_CurveUtil and C_CurveUtil.CreateCurve
@@ -359,28 +359,28 @@ local function CopyColor(src)
     return { r = src.r, g = src.g, b = src.b }
 end
 
-PB.ClampStep = ClampStep
-PB.ClampChannel = ClampChannel
-PB.CopyColor = CopyColor
+PS.ClampStep = ClampStep
+PS.ClampChannel = ClampChannel
+PS.CopyColor = CopyColor
 
-function PB.FormatColorHex(color)
-    local c = color or PB.GetClassNormalColor()
+function PS.FormatColorHex(color)
+    local c = color or PS.GetClassNormalColor()
     local r = math.floor(ClampChannel(c.r, 1) * 255 + 0.5)
     local g = math.floor(ClampChannel(c.g, 1) * 255 + 0.5)
     local b = math.floor(ClampChannel(c.b, 1) * 255 + 0.5)
     return string.format("|cff%02x%02x%02x", r, g, b)
 end
 
-function PB.FormatColorCode(color)
-    local c = color or PB.GetClassNormalColor()
+function PS.FormatColorCode(color)
+    local c = color or PS.GetClassNormalColor()
     local r = math.floor(ClampChannel(c.r, 1) * 255 + 0.5)
     local g = math.floor(ClampChannel(c.g, 1) * 255 + 0.5)
     local b = math.floor(ClampChannel(c.b, 1) * 255 + 0.5)
     return string.format("#%02X%02X%02X", r, g, b)
 end
 
-function PB.GetBadgeIconPath(badgeKey)
-    return PB.BADGE_ICONS[badgeKey]
+function PS.GetBadgeIconPath(badgeKey)
+    return PS.BADGE_ICONS[badgeKey]
 end
 
 local function LinearizeSRGB(channel)
@@ -391,7 +391,7 @@ local function LinearizeSRGB(channel)
     return ((c + 0.055) / 1.055) ^ 2.4
 end
 
-function PB.GetBadgeIconColor(fillColor)
+function PS.GetBadgeIconColor(fillColor)
     if not fillColor then
         return BADGE_INK_DARK
     end
@@ -404,27 +404,27 @@ function PB.GetBadgeIconColor(fillColor)
     return BADGE_INK_LIGHT
 end
 
-function PB.GetPlayerClass()
+function PS.GetPlayerClass()
     local _, classFile = UnitClass("player")
     return classFile
 end
 
-function PB.IsSupportedClass(classFile)
-    local cls = classFile or PB.playerClass or PB.GetPlayerClass()
-    return cls ~= nil and PB.SUPPORTED_CLASSES[cls] == true
+function PS.IsSupportedClass(classFile)
+    local cls = classFile or PS.playerClass or PS.GetPlayerClass()
+    return cls ~= nil and PS.SUPPORTED_CLASSES[cls] == true
 end
 
-function PB.GetClassConfig(classFile)
-    local cls = classFile or PB.playerClass or PB.GetPlayerClass()
+function PS.GetClassConfig(classFile)
+    local cls = classFile or PS.playerClass or PS.GetPlayerClass()
     return CLASS_CONFIG[cls] or CLASS_CONFIG.WARLOCK
 end
 
-function PB.GetClassNormalColor(classFile)
-    local cfg = PB.GetClassConfig(classFile)
-    return cfg.normalColor or PB.WARLOCK_DEFAULT_NORMAL_COLOR
+function PS.GetClassNormalColor(classFile)
+    local cfg = PS.GetClassConfig(classFile)
+    return cfg.normalColor or PS.WARLOCK_DEFAULT_NORMAL_COLOR
 end
 
-function PB.HasActivePet()
+function PS.HasActivePet()
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
         return false
@@ -440,7 +440,7 @@ function PB.HasActivePet()
     return true
 end
 
-function PB.DetectActiveDemonKey()
+function PS.DetectActiveDemonKey()
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
         return "imp"
@@ -470,12 +470,12 @@ function PB.DetectActiveDemonKey()
     return "enslaved"
 end
 
-function PB.GetBeaconIconInfo(forPreview)
-    local style = PB.db and PB.db.iconStyle or PB.ICON_STYLE_PET
-    local classFile = PB.playerClass or PB.GetPlayerClass() or "WARLOCK"
-    local cfg = PB.GetClassConfig(classFile)
+function PS.GetBeaconIconInfo(forPreview)
+    local style = PS.db and PS.db.iconStyle or PS.ICON_STYLE_PET
+    local classFile = PS.playerClass or PS.GetPlayerClass() or "WARLOCK"
+    local cfg = PS.GetClassConfig(classFile)
 
-    if style == PB.ICON_STYLE_STATIC then
+    if style == PS.ICON_STYLE_STATIC then
         local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
         if coords then
             local padX = (coords[2] - coords[1]) * 0.06
@@ -503,7 +503,7 @@ function PB.GetBeaconIconInfo(forPreview)
         return GetSpellTextureSafe(HUNTER_FALLBACK_ICON.spellID, HUNTER_FALLBACK_ICON.fallback), ICON_CROP_DEFAULT
     end
 
-    local demonKey = (forPreview and not hasPet) and "imp" or PB.DetectActiveDemonKey()
+    local demonKey = (forPreview and not hasPet) and "imp" or PS.DetectActiveDemonKey()
     local info = DEMON_ICONS[demonKey] or DEMON_ICONS.enslaved
     return GetSpellTextureSafe(info.spellID, info.fallback), ICON_CROP_DEFAULT
 end
@@ -523,7 +523,7 @@ local function GetLivePetStance()
                 if IsSafeValue(isActive) then
                     foundSafeStanceToken = true
                     if isActive == true or isActive == 1 then
-                        return PB.STANCES.PASSIVE, true
+                        return PS.STANCES.PASSIVE, true
                     end
                 else
                     hadSecretStance = true
@@ -532,7 +532,7 @@ local function GetLivePetStance()
                 if IsSafeValue(isActive) then
                     foundSafeStanceToken = true
                     if isActive == true or isActive == 1 then
-                        return PB.STANCES.DEFENSIVE, true
+                        return PS.STANCES.DEFENSIVE, true
                     end
                 else
                     hadSecretStance = true
@@ -541,7 +541,7 @@ local function GetLivePetStance()
                 if IsSafeValue(isActive) then
                     foundSafeStanceToken = true
                     if isActive == true or isActive == 1 then
-                        return PB.STANCES.ASSIST, true
+                        return PS.STANCES.ASSIST, true
                     end
                 else
                     hadSecretStance = true
@@ -550,22 +550,22 @@ local function GetLivePetStance()
         end
     end
     if foundSafeStanceToken and not hadSecretStance then
-        return PB.STANCES.ASSIST, true
+        return PS.STANCES.ASSIST, true
     end
     return nil, false
 end
 
-function PB.IsPetPassive()
+function PS.IsPetPassive()
     local stance = GetLivePetStance()
-    return stance == PB.STANCES.PASSIVE
+    return stance == PS.STANCES.PASSIVE
 end
 
-function PB.IsPetDefensive()
+function PS.IsPetDefensive()
     local stance = GetLivePetStance()
-    return stance == PB.STANCES.DEFENSIVE
+    return stance == PS.STANCES.DEFENSIVE
 end
 
-function PB.IsPlayerMounted()
+function PS.IsPlayerMounted()
     if IsMounted then
         local ok, mounted = pcall(IsMounted)
         if ok and IsSafeValue(mounted) and mounted then
@@ -581,71 +581,71 @@ function PB.IsPlayerMounted()
     return false
 end
 
-function PB.SyncMountedPetState()
-    local isMounted = PB.IsPlayerMounted()
+function PS.SyncMountedPetState()
+    local isMounted = PS.IsPlayerMounted()
     local now = GetTime and GetTime() or 0
-    local remembered = PB.lastUnmountedStance or PB.STANCES.ASSIST
+    local remembered = PS.lastUnmountedStance or PS.STANCES.ASSIST
 
     if isMounted then
-        PB.wasMounted = true
-        PB.dismountSettleUntil = nil
+        PS.wasMounted = true
+        PS.dismountSettleUntil = nil
         return true, remembered
     end
 
-    if PB.wasMounted then
-        PB.wasMounted = false
-        if PB.lastUnmountedStance ~= nil then
-            PB.dismountSettleUntil = now + PB.DISMOUNT_SETTLE_SECONDS
+    if PS.wasMounted then
+        PS.wasMounted = false
+        if PS.lastUnmountedStance ~= nil then
+            PS.dismountSettleUntil = now + PS.DISMOUNT_SETTLE_SECONDS
         else
-            PB.dismountSettleUntil = nil
+            PS.dismountSettleUntil = nil
         end
     end
 
-    if not PB.HasActivePet() then
+    if not PS.HasActivePet() then
         return false, remembered
     end
 
     local liveStance, foundToken = GetLivePetStance()
 
     -- Hold remembered pre-mount stance briefly after dismounting until the pet bar restores
-    if PB.dismountSettleUntil then
-        if foundToken and liveStance == PB.lastUnmountedStance then
-            PB.dismountSettleUntil = nil
-        elseif now < PB.dismountSettleUntil then
+    if PS.dismountSettleUntil then
+        if foundToken and liveStance == PS.lastUnmountedStance then
+            PS.dismountSettleUntil = nil
+        elseif now < PS.dismountSettleUntil then
             return false, remembered
         else
-            PB.dismountSettleUntil = nil
+            PS.dismountSettleUntil = nil
         end
     end
 
     if foundToken and liveStance then
-        if PB.SetLastUnmountedStance then
-            PB.SetLastUnmountedStance(liveStance)
+        if PS.SetLastUnmountedStance then
+            PS.SetLastUnmountedStance(liveStance)
         else
-            PB.lastUnmountedStance = liveStance
-            PB.lastUnmountedPassive = (liveStance == PB.STANCES.PASSIVE)
+            PS.lastUnmountedStance = liveStance
+            PS.lastUnmountedPassive = (liveStance == PS.STANCES.PASSIVE)
         end
         return false, liveStance
     end
 
-    if PB.lastUnmountedStance ~= nil then
-        return false, PB.lastUnmountedStance
+    if PS.lastUnmountedStance ~= nil then
+        return false, PS.lastUnmountedStance
     end
-    return false, liveStance or PB.STANCES.ASSIST
+    return false, liveStance or PS.STANCES.ASSIST
 end
 
-function PB.GetEffectivePetStance()
-    local _, stance = PB.SyncMountedPetState()
+function PS.GetEffectivePetStance()
+    local _, stance = PS.SyncMountedPetState()
     return stance
 end
 
-function PB.GetEffectivePetPassive()
-    local _, stance = PB.SyncMountedPetState()
-    return stance == PB.STANCES.PASSIVE
+function PS.GetEffectivePetPassive()
+    local _, stance = PS.SyncMountedPetState()
+    return stance == PS.STANCES.PASSIVE
 end
 
-function PB.GetPetLowHealthState()
-    local threshold = PB.db and PB.db.lowHealthThreshold or PB.DEFAULTS.lowHealthThreshold
+function PS.GetPetLowHealthState()
+    local threshold = PS.db and PS.db.lowHealthThreshold or PS.DEFAULTS.lowHealthThreshold
     if threshold <= 0 then
         return false, false
     end
@@ -666,13 +666,13 @@ function PB.GetPetLowHealthState()
     return ((hp / maxHP) * 100) < threshold, false
 end
 
-function PB.IsPetLowHealth()
-    local isLow = PB.GetPetLowHealthState()
+function PS.IsPetLowHealth()
+    local isLow = PS.GetPetLowHealthState()
     return isLow
 end
 
-function PB.EvaluateSecretLowHealthAlphas(baseAlpha)
-    local threshold = PB.db and PB.db.lowHealthThreshold or PB.DEFAULTS.lowHealthThreshold
+function PS.EvaluateSecretLowHealthAlphas(baseAlpha)
+    local threshold = PS.db and PS.db.lowHealthThreshold or PS.DEFAULTS.lowHealthThreshold
     if threshold <= 0 then
         return false, nil, nil
     end
@@ -714,8 +714,8 @@ local function IsSpellInRangeOfPet(spellID)
     return nil
 end
 
-function PB.IsPetOutOfRange()
-    if not PB.HasActivePet() then
+function PS.IsPetOutOfRange()
+    if not PS.HasActivePet() then
         return false
     end
 
@@ -728,7 +728,7 @@ function PB.IsPetOutOfRange()
     end
 
     -- In combat (or if CheckInteractDistance returned nil): use known friendly class spell range
-    local rangeSpells = PB.GetClassConfig().combatRangeSpells
+    local rangeSpells = PS.GetClassConfig().combatRangeSpells
     if rangeSpells then
         for i = 1, #rangeSpells do
             local spellID = rangeSpells[i]
@@ -752,7 +752,7 @@ function PB.IsPetOutOfRange()
     return false
 end
 
-function PB.IsPlayerInCombat()
+function PS.IsPlayerInCombat()
     if InCombatLockdown and InCombatLockdown() then
         return true
     end
@@ -765,8 +765,8 @@ function PB.IsPlayerInCombat()
     return false
 end
 
-function PB.IsPetOrPlayerInCombat()
-    if PB.IsPlayerInCombat() then
+function PS.IsPetOrPlayerInCombat()
+    if PS.IsPlayerInCombat() then
         return true
     end
     if UnitAffectingCombat then
@@ -804,11 +804,11 @@ local function IsPetTargetHostile()
     end
 
     -- Fallback if hostility flags are secret during combat
-    return PB.IsPetOrPlayerInCombat()
+    return PS.IsPetOrPlayerInCombat()
 end
 
-function PB.IsPetAttacking()
-    if not PB.HasActivePet() then
+function PS.IsPetAttacking()
+    if not PS.HasActivePet() then
         return false
     end
 
@@ -834,7 +834,7 @@ function PB.IsPetAttacking()
         end
     end
 
-    if PB.IsPetOrPlayerInCombat() then
+    if PS.IsPetOrPlayerInCombat() then
         if UnitCastingInfo then
             local ok, spellName = pcall(UnitCastingInfo, "pet")
             if ok and IsSafeValue(spellName) and spellName ~= nil then
@@ -852,45 +852,45 @@ function PB.IsPetAttacking()
     return false
 end
 
-function PB.EvaluatePetState()
-    local normalOpacity = ((PB.db and PB.db.opacity) or PB.DEFAULTS.opacity) / 100
-    local isMounted, stance = PB.SyncMountedPetState()
-    local isPassive = (stance == PB.STANCES.PASSIVE)
-    local isDefensive = (stance == PB.STANCES.DEFENSIVE)
-    local isOutOfRange = PB.IsPetOutOfRange()
+function PS.EvaluatePetState()
+    local normalOpacity = ((PS.db and PS.db.opacity) or PS.DEFAULTS.opacity) / 100
+    local isMounted, stance = PS.SyncMountedPetState()
+    local isPassive = (stance == PS.STANCES.PASSIVE)
+    local isDefensive = (stance == PS.STANCES.DEFENSIVE)
+    local isOutOfRange = PS.IsPetOutOfRange()
 
     -- 1. Low Health (Highest priority: pulsing + forced 100% opacity, never dimmed by OoR or Mounted)
-    local isLowHealth, isHealthSecret = PB.GetPetLowHealthState()
+    local isLowHealth, isHealthSecret = PS.GetPetLowHealthState()
     if isLowHealth then
-        return PB.STATES.LOW_HEALTH, PB.GetRingColor(PB.STATES.LOW_HEALTH), 1.0, true, isOutOfRange, false, nil, nil, isMounted, isPassive
+        return PS.STATES.LOW_HEALTH, PS.GetRingColor(PS.STATES.LOW_HEALTH), 1.0, true, isOutOfRange, false, nil, nil, isMounted, isPassive
     end
 
     -- Evaluate base state: 2. Attacking > 3. Passive > 4. Defensive > 5. Normal / Assist
-    local baseState = PB.STATES.NORMAL
+    local baseState = PS.STATES.NORMAL
     local basePulse = false
     local baseAlpha = normalOpacity
     if isMounted then
-        baseAlpha = math.min(normalOpacity, PB.MOUNTED_ALPHA)
+        baseAlpha = math.min(normalOpacity, PS.MOUNTED_ALPHA)
     elseif isOutOfRange then
-        baseAlpha = math.min(normalOpacity, PB.OUT_OF_RANGE_ALPHA)
+        baseAlpha = math.min(normalOpacity, PS.OUT_OF_RANGE_ALPHA)
     end
 
-    if PB.IsPetAttacking() then
-        baseState = PB.STATES.ATTACKING
+    if PS.IsPetAttacking() then
+        baseState = PS.STATES.ATTACKING
     elseif isPassive then
-        baseState = PB.STATES.PASSIVE
-        if not isMounted and PB.IsPetOrPlayerInCombat() and not PB.IsPetPhaseShifted() then
+        baseState = PS.STATES.PASSIVE
+        if not isMounted and PS.IsPetOrPlayerInCombat() and not PS.IsPetPhaseShifted() then
             basePulse = true
             baseAlpha = 1.0
         end
     elseif isDefensive then
-        baseState = PB.STATES.DEFENSIVE
+        baseState = PS.STATES.DEFENSIVE
     end
 
-    local baseColor = PB.GetRingColor(baseState)
+    local baseColor = PS.GetRingColor(baseState)
 
     if isHealthSecret then
-        local useCurve, overlayAlpha, beaconAlpha = PB.EvaluateSecretLowHealthAlphas(baseAlpha)
+        local useCurve, overlayAlpha, beaconAlpha = PS.EvaluateSecretLowHealthAlphas(baseAlpha)
         if useCurve then
             return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, true, overlayAlpha, beaconAlpha, isMounted, isPassive
         end
@@ -899,8 +899,8 @@ function PB.EvaluatePetState()
     return baseState, baseColor, baseAlpha, basePulse, isOutOfRange, false, nil, nil, isMounted, isPassive
 end
 
-function PB.IsPetPhaseShifted()
-    if not PB.GetClassConfig().supportsPhaseShift then
+function PS.IsPetPhaseShifted()
+    if not PS.GetClassConfig().supportsPhaseShift then
         return false
     end
 
@@ -951,7 +951,7 @@ function PB.IsPetPhaseShifted()
     return false
 end
 
-function PB.IsPetCrowdControlled()
+function PS.IsPetCrowdControlled()
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
         return false
@@ -1041,62 +1041,62 @@ local function IsPetEngagedInCombat()
     return false, observedSafeSignal
 end
 
-function PB.IsPetIdleInCombat(isPassive, isCC)
-    if isPassive or isCC or PB.IsPlayerMounted() or not PB.HasActivePet() then
-        PB.petIdleSince = nil
+function PS.IsPetIdleInCombat(isPassive, isCC)
+    if isPassive or isCC or PS.IsPlayerMounted() or not PS.HasActivePet() then
+        PS.petIdleSince = nil
         return false
     end
 
-    if not PB.IsPlayerInCombat() then
-        PB.petIdleSince = nil
+    if not PS.IsPlayerInCombat() then
+        PS.petIdleSince = nil
         return false
     end
 
-    if PB.IsPetPhaseShifted() then
-        PB.petIdleSince = nil
+    if PS.IsPetPhaseShifted() then
+        PS.petIdleSince = nil
         return false
     end
 
     local engaged, canDetermine = IsPetEngagedInCombat()
     if engaged or not canDetermine then
-        PB.petIdleSince = nil
+        PS.petIdleSince = nil
         return false
     end
 
     local now = GetTime and GetTime() or 0
-    if not PB.petIdleSince then
-        PB.petIdleSince = now
+    if not PS.petIdleSince then
+        PS.petIdleSince = now
         return false
     end
 
-    return (now - PB.petIdleSince) >= PB.IDLE_GRACE_SECONDS
+    return (now - PS.petIdleSince) >= PS.IDLE_GRACE_SECONDS
 end
 
-function PB.EvaluatePetBadge(isPassive)
-    if not PB.HasActivePet() then
-        PB.petIdleSince = nil
-        return PB.BADGES.NONE
+function PS.EvaluatePetBadge(isPassive)
+    if not PS.HasActivePet() then
+        PS.petIdleSince = nil
+        return PS.BADGES.NONE
     end
 
-    local db = PB.db or PB.DEFAULTS
+    local db = PS.db or PS.DEFAULTS
     if not db.showCCBadge and not db.showIdleBadge then
-        PB.petIdleSince = nil
-        return PB.BADGES.NONE
+        PS.petIdleSince = nil
+        return PS.BADGES.NONE
     end
 
-    if PB.IsPetCrowdControlled() then
-        PB.petIdleSince = nil
+    if PS.IsPetCrowdControlled() then
+        PS.petIdleSince = nil
         if db.showCCBadge then
-            return PB.BADGES.CC
+            return PS.BADGES.CC
         end
-        return PB.BADGES.NONE
+        return PS.BADGES.NONE
     end
 
-    if db.showIdleBadge and PB.IsPetIdleInCombat(isPassive, false) then
-        return PB.BADGES.IDLE
+    if db.showIdleBadge and PS.IsPetIdleInCombat(isPassive, false) then
+        return PS.BADGES.IDLE
     end
 
-    return PB.BADGES.NONE
+    return PS.BADGES.NONE
 end
 
 local function GetOptionalCVarBool(cvarName)
@@ -1140,21 +1140,21 @@ local function DoesAddOnExistSafe(name)
     return false
 end
 
-function PB.DetectEllesmereUI()
+function PS.DetectEllesmereUI()
     local npLoaded = IsAddOnLoadedSafe("EllesmereUINameplates")
     local uiLoaded = IsAddOnLoadedSafe("EllesmereUI")
     local uiInstalled = npLoaded or uiLoaded
         or DoesAddOnExistSafe("EllesmereUINameplates")
         or DoesAddOnExistSafe("EllesmereUI")
 
-    PB.ellesmereNameplatesLoaded = npLoaded
-    PB.ellesmereUIInstalled = uiInstalled
+    PS.ellesmereNameplatesLoaded = npLoaded
+    PS.ellesmereUIInstalled = uiInstalled
     return npLoaded, uiInstalled
 end
 
-function PB.GetFriendlyNameplateStatus()
-    local euiNP = PB.DetectEllesmereUI()
-    local fallbackOn = (PB.db == nil) or (PB.db.fallbackEnabled ~= false)
+function PS.GetFriendlyNameplateStatus()
+    local euiNP = PS.DetectEllesmereUI()
+    local fallbackOn = (PS.db == nil) or (PS.db.fallbackEnabled ~= false)
     local friendsOn = GetOptionalCVarBool("nameplateShowFriends")
     if friendsOn == nil then
         friendsOn = GetOptionalCVarBool("nameplateShowFriendlyPlayers")
@@ -1187,14 +1187,14 @@ function PB.GetFriendlyNameplateStatus()
         return "MINIONS_DISABLED", "|cffffa834Friendly Pet Nameplates: Disabled|r — Enable Friendly Minion/Pet Nameplates in WoW Options to display the beacon."
     end
 
-    if PB.petPlateForbidden then
+    if PS.petPlateForbidden then
         if fallbackOn then
             return "FORBIDDEN", "|cff4dff79Instance Fallback Active:|r Friendly nameplates are restricted in this instance; displaying beacon at static position."
         end
         return "FORBIDDEN", "|cffffa834Instance Restriction:|r Friendly nameplates are restricted by the client in this instance."
     end
 
-    local hidePet = PB.db and PB.db.hidePetNameplate
+    local hidePet = PS.db and PS.db.hidePetNameplate
     if euiNP then
         if hidePet then
             return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — EllesmereUI Nameplates detected (own pet plate hidden)."
@@ -1203,8 +1203,8 @@ function PB.GetFriendlyNameplateStatus()
     end
 
     if hidePet then
-        return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Own pet nameplate hidden; showing PetBeacon only."
+        return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Own pet nameplate hidden; showing PetSigil only."
     end
-    local petNoun = PB.GetClassConfig().petNoun or "pet"
+    local petNoun = PS.GetClassConfig().petNoun or "pet"
     return "ACTIVE", "|cff4dff79Friendly Nameplates: Active|r — Beacon will appear above your active " .. petNoun .. "."
 end

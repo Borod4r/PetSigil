@@ -1,5 +1,5 @@
--- PetBeacon: Circular world-space & static fallback beacon widget, transitions, mover, and own-pet plate hiding
-local _, PB = ...
+-- PetSigil: Circular world-space & static fallback beacon widget, transitions, mover, and own-pet plate hiding
+local _, PS = ...
 
 local beaconContainer = nil
 local worldBeacon = nil
@@ -143,13 +143,13 @@ local function HookSuppressedPlate(plate)
     if plate.HookScript then
         pcall(plate.HookScript, plate, "OnHide", function(self)
             if suppressedPlate == self then
-                PB.RestorePetNamePlate()
+                PS.RestorePetNamePlate()
             end
         end)
     end
 end
 
-function PB.RestorePetNamePlate()
+function PS.RestorePetNamePlate()
     local oldPlate = suppressedPlate
     suppressedPlate = nil
 
@@ -171,14 +171,14 @@ function PB.RestorePetNamePlate()
     end
 end
 
-function PB.SuppressPetNamePlate(plate)
+function PS.SuppressPetNamePlate(plate)
     if not IsFrameAccessible(plate) then
-        PB.RestorePetNamePlate()
+        PS.RestorePetNamePlate()
         return
     end
 
     if suppressedPlate and suppressedPlate ~= plate then
-        PB.RestorePetNamePlate()
+        PS.RestorePetNamePlate()
     end
 
     suppressedPlate = plate
@@ -199,7 +199,7 @@ function PB.SuppressPetNamePlate(plate)
     end
 end
 
-function PB.InstallNamePlateDriverHooks()
+function PS.InstallNamePlateDriverHooks()
     if driverHooksInstalled or not (NamePlateDriverFrame and hooksecurefunc) then
         return
     end
@@ -207,26 +207,26 @@ function PB.InstallNamePlateDriverHooks()
 
     if NamePlateDriverFrame.OnNamePlateAdded then
         hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
-            if not PB.isSupportedClass or not PB.db or not PB.IsSafeValue(unit) or type(unit) ~= "string" then
+            if not PS.isSupportedClass or not PS.db or not PS.IsSafeValue(unit) or type(unit) ~= "string" then
                 return
             end
 
             local ok, isPet = pcall(UnitIsUnit, unit, "pet")
-            local isOwnPet = ok and PB.IsSafeValue(isPet) and isPet == true
+            local isOwnPet = ok and PS.IsSafeValue(isPet) and isPet == true
 
             -- If Blizzard recycled our previously suppressed plate for a different unit, restore immediately
             if suppressedPlate and not isOwnPet and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
                 local addedPlate = C_NamePlate.GetNamePlateForUnit(unit)
                 if addedPlate == suppressedPlate then
-                    PB.RestorePetNamePlate()
+                    PS.RestorePetNamePlate()
                 end
             end
 
-            if isOwnPet and PB.db.enabled and PB.db.hidePetNameplate and PB.HasActivePet() then
-                PB.petPlateUnit = unit
-                local plate = PB.FindPetNamePlate()
+            if isOwnPet and PS.db.enabled and PS.db.hidePetNameplate and PS.HasActivePet() then
+                PS.petPlateUnit = unit
+                local plate = PS.FindPetNamePlate()
                 if plate then
-                    PB.SuppressPetNamePlate(plate)
+                    PS.SuppressPetNamePlate(plate)
                 end
             end
         end)
@@ -234,17 +234,17 @@ function PB.InstallNamePlateDriverHooks()
 
     if NamePlateDriverFrame.OnNamePlateRemoved then
         hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
-            if not suppressedPlate or not PB.IsSafeValue(unit) then
+            if not suppressedPlate or not PS.IsSafeValue(unit) then
                 return
             end
-            if unit == PB.petPlateUnit then
-                PB.RestorePetNamePlate()
+            if unit == PS.petPlateUnit then
+                PS.RestorePetNamePlate()
                 return
             end
             if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
                 local livePetPlate = C_NamePlate.GetNamePlateForUnit("pet")
                 if livePetPlate ~= suppressedPlate then
-                    PB.RestorePetNamePlate()
+                    PS.RestorePetNamePlate()
                 end
             end
         end)
@@ -292,7 +292,7 @@ local function ApplyCircleMask(frame, texture, useCenterAnchor)
         return nil
     end
     local mask = frame:CreateMaskTexture()
-    mask:SetTexture(PB.CIRCLE_MASK_PATH, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetTexture(PS.CIRCLE_MASK_PATH, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     if useCenterAnchor then
         mask:SetPoint("CENTER", texture, "CENTER", 0, 0)
     else
@@ -326,7 +326,7 @@ local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, 
 
     local function ApplyFrame()
         local prof = ctrl.profile or fallbackProfile
-        local d = getBaseDiameter() or PB.DEFAULTS.size
+        local d = getBaseDiameter() or PS.DEFAULTS.size
         local p = ctrl.phase / prof.duration
         if p < 0 then
             p = 0
@@ -390,7 +390,7 @@ local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, 
 
     function ctrl:ApplyRestingSize()
         local prof = self.profile or fallbackProfile
-        local baseSize = (getBaseDiameter() or PB.DEFAULTS.size) + (prof.basePad or 2)
+        local baseSize = (getBaseDiameter() or PS.DEFAULTS.size) + (prof.basePad or 2)
         pulseTexture:SetSize(baseSize, baseSize)
         if pulseMask then
             pulseMask:SetSize(baseSize, baseSize)
@@ -477,7 +477,7 @@ local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, 
     return ctrl
 end
 
-function PB.CreateBeaconWidget(parent, strata, frameLevel)
+function PS.CreateBeaconWidget(parent, strata, frameLevel)
     local f = CreateFrame("Frame", nil, parent)
     if strata then
         f:SetFrameStrata(strata)
@@ -500,7 +500,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     local pulseMask = ApplyCircleMask(pulseLayer, pulse, true)
 
     -- Curve-driven Low Health pulse layer (above base pulse, behind bodyLayer so halo never covers icon)
-    local lowHealthColor = PB.GetRingColor(PB.STATES.LOW_HEALTH)
+    local lowHealthColor = PS.GetRingColor(PS.STATES.LOW_HEALTH)
     local lowHealthPulseFrame = CreateFrame("Frame", nil, f)
     lowHealthPulseFrame:SetAllPoints(f)
     lowHealthPulseFrame:SetFrameLevel(baseLevel + 1)
@@ -533,7 +533,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     ApplyCircleMask(bodyLayer, outline)
 
     -- Base status color ring
-    local normalColor = PB.GetRingColor(PB.STATES.NORMAL)
+    local normalColor = PS.GetRingColor(PS.STATES.NORMAL)
     local ring = bodyLayer:CreateTexture(nil, "BORDER", nil, 0)
     ring:SetPoint("CENTER", bodyLayer, "CENTER", 0, 0)
     SetTextureColorCached(ring, normalColor)
@@ -587,7 +587,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     ApplyCircleMask(iconLayer, icon)
 
     -- Dedicated mini pulse halo behind the corner badge (independent of main ring/Low Health pulsing)
-    local ccColor = PB.GetBadgeColor(PB.BADGES.CC)
+    local ccColor = PS.GetBadgeColor(PS.BADGES.CC)
     local badgePulseLayer = CreateFrame("Frame", nil, iconLayer)
     badgePulseLayer:SetFrameLevel(baseLevel + 5)
     badgePulseLayer:EnableMouse(false)
@@ -646,10 +646,10 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f.badgeOutline = badgeOutline
     f.badgeDot = badgeDot
     f.badgeIcon = badgeIcon
-    f._diameter = PB.DEFAULTS.size
+    f._diameter = PS.DEFAULTS.size
     f._badgeSize = 0
     f._lastBadgeTexture = nil
-    f._currentBadgeType = PB.BADGES.NONE
+    f._currentBadgeType = PS.BADGES.NONE
     f._isPulsing = false
     f._isLowHealthPulsing = false
     f._trackedVisible = false
@@ -657,7 +657,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     f._lastBadgeType = nil
     f._pendingAttackingLeave = nil
     local function GetRingDiameter()
-        return f._diameter or PB.DEFAULTS.size
+        return f._diameter or PS.DEFAULTS.size
     end
     local function GetBadgeDiameter()
         return (f._badgeSize and f._badgeSize > 0) and f._badgeSize or 14
@@ -697,14 +697,14 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self.badgeIcon:SetSize(badgeSize, badgeSize)
         self._badgePulseCtrl:Refresh()
 
-        if self._currentBadgeType and self._currentBadgeType ~= PB.BADGES.NONE then
+        if self._currentBadgeType and self._currentBadgeType ~= PS.BADGES.NONE then
             self:ApplyBadge(self._currentBadgeType)
         end
     end
 
     function f:ApplyBadge(badgeType)
-        self._currentBadgeType = badgeType or PB.BADGES.NONE
-        local color = badgeType and PB.GetBadgeColor(badgeType)
+        self._currentBadgeType = badgeType or PS.BADGES.NONE
+        local color = badgeType and PS.GetBadgeColor(badgeType)
         if not color then
             self._badgePulseCtrl:Stop()
             self.badgeIcon:Hide()
@@ -717,13 +717,13 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
             SetTextureColorCached(self.badgePulse, color)
         end
 
-        local iconPath = PB.GetBadgeIconPath(badgeType)
-        if iconPath and (self._badgeSize or 0) >= (PB.BADGE_ICON_MIN_SIZE or 12) then
+        local iconPath = PS.GetBadgeIconPath(badgeType)
+        if iconPath and (self._badgeSize or 0) >= (PS.BADGE_ICON_MIN_SIZE or 12) then
             if self._lastBadgeTexture ~= iconPath then
                 self.badgeIcon:SetTexture(iconPath)
                 self._lastBadgeTexture = iconPath
             end
-            local ink = PB.GetBadgeIconColor(color)
+            local ink = PS.GetBadgeIconColor(color)
             self.badgeIcon:SetVertexColor(ink.r, ink.g, ink.b, 1.0)
             self.badgeIcon:Show()
         else
@@ -783,7 +783,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
     end
 
     function f:UpdateTransitionPulses(stateKey, color, shouldPulse, isMounted, badgeType, allowTransitionPulse, useDebounce)
-        local normalizedBadge = badgeType or PB.BADGES.NONE
+        local normalizedBadge = badgeType or PS.BADGES.NONE
 
         if not self._trackedVisible then
             self._trackedVisible = true
@@ -807,8 +807,8 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         -- Independent corner badge mini-halo on badge appearance (or IDLE <-> CC switch)
         if normalizedBadge ~= self._lastBadgeType then
             self._lastBadgeType = normalizedBadge
-            if normalizedBadge ~= PB.BADGES.NONE then
-                local badgeColor = PB.GetBadgeColor(normalizedBadge)
+            if normalizedBadge ~= PS.BADGES.NONE then
+                local badgeColor = PS.GetBadgeColor(normalizedBadge)
                 if badgeColor then
                     self:TriggerBadgeTransitionPulse(badgeColor)
                 end
@@ -834,8 +834,8 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
             return
         end
 
-        if useDebounce and prevState == PB.STATES.ATTACKING then
-            local debounce = PB.ATTACKING_LEAVE_DEBOUNCE_SECONDS or 0.25
+        if useDebounce and prevState == PS.STATES.ATTACKING then
+            local debounce = PS.ATTACKING_LEAVE_DEBOUNCE_SECONDS or 0.25
             local pending = self._pendingAttackingLeave
             if not pending then
                 self._pendingAttackingLeave = {
@@ -882,7 +882,7 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         end
 
         if useSecretLowHealth then
-            local lhColor = PB.GetRingColor(PB.STATES.LOW_HEALTH)
+            local lhColor = PS.GetRingColor(PS.STATES.LOW_HEALTH)
             SetTextureColorCached(self.lowHealthRing, lhColor)
             SetTextureColorCached(self.lowHealthPulse, lhColor)
 
@@ -919,13 +919,13 @@ function PB.CreateBeaconWidget(parent, strata, frameLevel)
         self:StopLowHealthOverlay()
     end
 
-    f:ApplySize(PB.DEFAULTS.size)
+    f:ApplySize(PS.DEFAULTS.size)
     return f
 end
 
 local function SetDisplayMode(mode)
     displayMode = mode
-    PB.beaconMode = mode
+    PS.beaconMode = mode
 end
 
 local function ApplyContainerStrata(strata)
@@ -950,7 +950,7 @@ local function EnsureWorldBeacon()
         beaconContainer = CreateFrame("Frame", nil, UIParent)
         beaconContainer:SetFrameStrata("BACKGROUND")
         beaconContainer:SetFrameLevel(10)
-        beaconContainer:SetSize(PB.DEFAULTS.size, PB.DEFAULTS.size)
+        beaconContainer:SetSize(PS.DEFAULTS.size, PS.DEFAULTS.size)
         beaconContainer:SetClampedToScreen(true)
         beaconContainer:SetClampRectInsets(-4, 4, 4, -4)
         beaconContainer:EnableMouse(false)
@@ -959,7 +959,7 @@ local function EnsureWorldBeacon()
         appliedStrata = "BACKGROUND"
     end
     if not worldBeacon then
-        worldBeacon = PB.CreateBeaconWidget(beaconContainer, nil, 10)
+        worldBeacon = PS.CreateBeaconWidget(beaconContainer, nil, 10)
         worldBeacon:ClearAllPoints()
         worldBeacon:SetPoint("CENTER", beaconContainer, "CENTER", 0, 0)
         worldBeacon:Hide()
@@ -968,18 +968,18 @@ local function EnsureWorldBeacon()
 end
 
 local function ShouldShowFallbackMover()
-    return PB.isSupportedClass
-        and PB.db ~= nil
-        and PB.db.enabled == true
-        and PB.db.fallbackEnabled == true
-        and PB.db.fallbackLocked == false
+    return PS.isSupportedClass
+        and PS.db ~= nil
+        and PS.db.enabled == true
+        and PS.db.fallbackEnabled == true
+        and PS.db.fallbackLocked == false
 end
 
 local function ApplyStaticAnchor(forceLayout)
-    if not beaconContainer or not PB.db then
+    if not beaconContainer or not PS.db then
         return
     end
-    local db = PB.db
+    local db = PS.db
     local moverActive = ShouldShowFallbackMover() and fallbackMover ~= nil and fallbackMover:IsShown()
 
     if moverActive then
@@ -1025,10 +1025,10 @@ local function IsLivePlateVisible(plate)
 end
 
 local function ApplyWorldAnchor(plate, forceLayout)
-    if not beaconContainer or not PB.db or not plate then
+    if not beaconContainer or not PS.db or not plate then
         return
     end
-    local db = PB.db
+    local db = PS.db
     ApplyContainerStrata("BACKGROUND")
     if forceLayout or anchoredMode ~= "WORLD"
         or anchoredPlate ~= plate
@@ -1049,7 +1049,7 @@ local function ApplyHoldAnchor()
     if not beaconContainer or not hasLastWorldPos then
         return false
     end
-    if not (PB.IsSafeValue(lastWorldX) and PB.IsSafeValue(lastWorldY)
+    if not (PS.IsSafeValue(lastWorldX) and PS.IsSafeValue(lastWorldY)
         and type(lastWorldX) == "number" and type(lastWorldY) == "number") then
         hasLastWorldPos = false
         lastWorldX = nil
@@ -1077,12 +1077,12 @@ local function ApplyHoldAnchor()
     return true
 end
 
-function PB.CaptureWorldBeaconPosition()
+function PS.CaptureWorldBeaconPosition()
     if displayMode ~= "WORLD" or not beaconContainer or not beaconContainer:IsShown() then
         return
     end
     local ok, cx, cy = pcall(beaconContainer.GetCenter, beaconContainer)
-    if ok and PB.IsSafeValue(cx) and PB.IsSafeValue(cy)
+    if ok and PS.IsSafeValue(cx) and PS.IsSafeValue(cy)
         and type(cx) == "number" and type(cy) == "number" then
         lastWorldX = cx
         lastWorldY = cy
@@ -1094,10 +1094,10 @@ function PB.CaptureWorldBeaconPosition()
     if anchoredPlate and IsFrameAccessible(anchoredPlate) and anchoredPlate.GetCenter then
         local okP, px, py = pcall(anchoredPlate.GetCenter, anchoredPlate)
         local okH, ph = pcall(anchoredPlate.GetHeight, anchoredPlate)
-        if okP and okH and PB.IsSafeValue(px) and PB.IsSafeValue(py) and PB.IsSafeValue(ph)
+        if okP and okH and PS.IsSafeValue(px) and PS.IsSafeValue(py) and PS.IsSafeValue(ph)
             and type(px) == "number" and type(py) == "number" and type(ph) == "number" then
-            local db = PB.db or PB.DEFAULTS
-            local halfBeacon = (db.size or PB.DEFAULTS.size) * 0.5
+            local db = PS.db or PS.DEFAULTS
+            local halfBeacon = (db.size or PS.DEFAULTS.size) * 0.5
             lastWorldX = px + (db.offsetX or 0)
             lastWorldY = py + (ph * 0.5) + (db.offsetY or 0) + halfBeacon
             hasLastWorldPos = true
@@ -1105,14 +1105,14 @@ function PB.CaptureWorldBeaconPosition()
     end
 end
 
-function PB.ClearWorldPositionHistory()
+function PS.ClearWorldPositionHistory()
     lastWorldX = nil
     lastWorldY = nil
     hasLastWorldPos = false
     holdStartTime = nil
 end
 
-function PB.ResetBeaconTransitionTracking()
+function PS.ResetBeaconTransitionTracking()
     if worldBeacon then
         worldBeacon:ResetTransitionTracking()
     end
@@ -1170,13 +1170,13 @@ local function EnsureFallbackMover()
 
     local label = mover:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     label:SetPoint("TOP", mover, "BOTTOM", 0, -4)
-    label:SetText("|cffd8c8ffPetBeacon|r")
+    label:SetText("|cffd8c8ffPetSigil|r")
 
     local hint = mover:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", label, "BOTTOM", 0, -1)
     hint:SetText("|cffb5b5c4Drag • Right-Click to Lock|r")
 
-    moverPreviewBeacon = PB.CreateBeaconWidget(mover, nil, 10)
+    moverPreviewBeacon = PS.CreateBeaconWidget(mover, nil, 10)
     moverPreviewBeacon:ClearAllPoints()
     moverPreviewBeacon:SetPoint("CENTER", mover, "CENTER", 0, 0)
     moverPreviewBeacon:Hide()
@@ -1192,19 +1192,19 @@ local function EnsureFallbackMover()
         local ok1, cx, cy = pcall(self.GetCenter, self)
         local ok2, ux, uy = pcall(UIParent.GetCenter, UIParent)
         if ok1 and ok2
-            and PB.IsSafeValue(cx) and PB.IsSafeValue(cy)
-            and PB.IsSafeValue(ux) and PB.IsSafeValue(uy)
+            and PS.IsSafeValue(cx) and PS.IsSafeValue(cy)
+            and PS.IsSafeValue(ux) and PS.IsSafeValue(uy)
             and type(cx) == "number" and type(cy) == "number"
             and type(ux) == "number" and type(uy) == "number" then
             local offsetX = math.floor((cx - ux) + 0.5)
             local offsetY = math.floor((cy - uy) + 0.5)
-            PB.SetFallbackPosition(offsetX, offsetY)
+            PS.SetFallbackPosition(offsetX, offsetY)
         end
     end)
 
     mover:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and not isDraggingMover then
-            PB.SetFallbackLocked(true)
+            PS.SetFallbackLocked(true)
         end
     end)
 
@@ -1213,12 +1213,12 @@ local function EnsureFallbackMover()
             self.borders[i]:SetColorTexture(0.84, 0.58, 1.0, 1.0)
         end
         if GameTooltip then
-            local x = (PB.db and PB.db.fallbackX) or PB.DEFAULTS.fallbackX
-            local y = (PB.db and PB.db.fallbackY) or PB.DEFAULTS.fallbackY
+            local x = (PS.db and PS.db.fallbackX) or PS.DEFAULTS.fallbackX
+            local y = (PS.db and PS.db.fallbackY) or PS.DEFAULTS.fallbackY
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText("PetBeacon — Static Fallback", 1, 1, 1)
+            GameTooltip:SetText("PetSigil — Static Fallback", 1, 1, 1)
             GameTooltip:AddLine("Left-drag to position where the beacon appears when your pet's nameplate is unavailable.", 0.85, 0.85, 0.90, true)
-            GameTooltip:AddLine("Right-click (or run /pb lock) to lock and make click-through.", 0.72, 0.88, 1.0, true)
+            GameTooltip:AddLine("Right-click (or run /psi lock) to lock and make click-through.", 0.72, 0.88, 1.0, true)
             GameTooltip:AddLine(string.format("Offset: X %d, Y %d", x, y), 0.72, 0.72, 0.78)
             GameTooltip:Show()
         end
@@ -1237,7 +1237,7 @@ local function EnsureFallbackMover()
     return mover
 end
 
-function PB.SyncFallbackMover()
+function PS.SyncFallbackMover()
     if not ShouldShowFallbackMover() then
         if fallbackMover then
             if isDraggingMover then
@@ -1246,7 +1246,7 @@ function PB.SyncFallbackMover()
             end
             if moverPreviewBeacon then
                 moverPreviewBeacon:StopPulse()
-                moverPreviewBeacon:ApplyBadge(PB.BADGES.NONE)
+                moverPreviewBeacon:ApplyBadge(PS.BADGES.NONE)
                 moverPreviewBeacon:Hide()
             end
             fallbackMover:Hide()
@@ -1257,9 +1257,9 @@ function PB.SyncFallbackMover()
         return
     end
 
-    local db = PB.db
+    local db = PS.db
     local mover = EnsureFallbackMover()
-    local boxSize = math.max(44, (db.size or PB.DEFAULTS.size) + 14)
+    local boxSize = math.max(44, (db.size or PS.DEFAULTS.size) + 14)
     mover:SetSize(boxSize, boxSize)
 
     if not isDraggingMover then
@@ -1272,7 +1272,7 @@ function PB.SyncFallbackMover()
     if liveStaticShowing then
         if moverPreviewBeacon then
             moverPreviewBeacon:StopPulse()
-            moverPreviewBeacon:ApplyBadge(PB.BADGES.NONE)
+            moverPreviewBeacon:ApplyBadge(PS.BADGES.NONE)
             moverPreviewBeacon:Hide()
         end
         ApplyStaticAnchor(true)
@@ -1281,12 +1281,12 @@ function PB.SyncFallbackMover()
             moverPreviewBeacon:ApplySize(db.size)
             moverPreviewBeacon._appliedSize = db.size
         end
-        local texturePath, texCoords = PB.GetBeaconIconInfo(true)
+        local texturePath, texCoords = PS.GetBeaconIconInfo(true)
         moverPreviewBeacon:ApplyIcon(texturePath, texCoords)
-        local color = PB.GetRingColor(PB.STATES.NORMAL)
-        local alpha = (db.opacity or PB.DEFAULTS.opacity) / 100
+        local color = PS.GetRingColor(PS.STATES.NORMAL)
+        local alpha = (db.opacity or PS.DEFAULTS.opacity) / 100
         moverPreviewBeacon:ApplyVisualState(color, alpha, false, false, nil, nil)
-        moverPreviewBeacon:ApplyBadge(PB.BADGES.NONE)
+        moverPreviewBeacon:ApplyBadge(PS.BADGES.NONE)
         moverPreviewBeacon:Show()
     end
 end
@@ -1334,7 +1334,7 @@ OnTransitionUpdate = function(_, elapsed)
     end
 
     if transitionPhase == "FADE_OUT" then
-        local dur = PB.FALLBACK_FADE_OUT_SECONDS or 0.16
+        local dur = PS.FALLBACK_FADE_OUT_SECONDS or 0.16
         transitionAlpha = transitionAlpha - (elapsed / dur)
         if transitionAlpha <= 0 then
             transitionAlpha = 0
@@ -1343,63 +1343,63 @@ OnTransitionUpdate = function(_, elapsed)
             transitionPhase = nil
             transitionTarget = nil
 
-            if not (PB.isSupportedClass and PB.db and PB.db.enabled and PB.HasActivePet()) then
-                PB.HideBeacon()
+            if not (PS.isSupportedClass and PS.db and PS.db.enabled and PS.HasActivePet()) then
+                PS.HideBeacon()
                 return
             end
 
             if target == "STATIC" then
-                local livePlate = PB.FindPetNamePlate()
-                PB.petPlate = livePlate
+                local livePlate = PS.FindPetNamePlate()
+                PS.petPlate = livePlate
                 if IsLivePlateVisible(livePlate) then
-                    if PB.db.hidePetNameplate then
-                        PB.SuppressPetNamePlate(livePlate)
+                    if PS.db.hidePetNameplate then
+                        PS.SuppressPetNamePlate(livePlate)
                     else
-                        PB.RestorePetNamePlate()
+                        PS.RestorePetNamePlate()
                     end
                     holdStartTime = nil
                     SetDisplayMode("WORLD")
                     ApplyWorldAnchor(livePlate, true)
-                    PB.CaptureWorldBeaconPosition()
-                    PB.SyncFallbackMover()
+                    PS.CaptureWorldBeaconPosition()
+                    PS.SyncFallbackMover()
                     StartFadeIn(0)
                     return
                 end
 
-                if not PB.db.fallbackEnabled then
-                    PB.HideBeacon()
+                if not PS.db.fallbackEnabled then
+                    PS.HideBeacon()
                     return
                 end
 
-                PB.RestorePetNamePlate()
-                PB.ClearWorldPositionHistory()
+                PS.RestorePetNamePlate()
+                PS.ClearWorldPositionHistory()
                 SetDisplayMode("STATIC")
                 ApplyStaticAnchor(true)
-                PB.SyncFallbackMover()
+                PS.SyncFallbackMover()
                 StartFadeIn(0)
             elseif target == "WORLD" then
-                local livePlate = PB.FindPetNamePlate()
-                PB.petPlate = livePlate
+                local livePlate = PS.FindPetNamePlate()
+                PS.petPlate = livePlate
                 if IsLivePlateVisible(livePlate) then
-                    if PB.db.hidePetNameplate then
-                        PB.SuppressPetNamePlate(livePlate)
+                    if PS.db.hidePetNameplate then
+                        PS.SuppressPetNamePlate(livePlate)
                     else
-                        PB.RestorePetNamePlate()
+                        PS.RestorePetNamePlate()
                     end
                     holdStartTime = nil
                     SetDisplayMode("WORLD")
                     ApplyWorldAnchor(livePlate, true)
-                    PB.CaptureWorldBeaconPosition()
-                    PB.SyncFallbackMover()
+                    PS.CaptureWorldBeaconPosition()
+                    PS.SyncFallbackMover()
                     StartFadeIn(0)
-                elseif PB.db.fallbackEnabled then
-                    PB.RestorePetNamePlate()
+                elseif PS.db.fallbackEnabled then
+                    PS.RestorePetNamePlate()
                     SetDisplayMode("STATIC")
                     ApplyStaticAnchor(true)
-                    PB.SyncFallbackMover()
+                    PS.SyncFallbackMover()
                     StartFadeIn(0)
                 else
-                    PB.HideBeacon()
+                    PS.HideBeacon()
                 end
             else
                 StopTransition(1.0)
@@ -1408,7 +1408,7 @@ OnTransitionUpdate = function(_, elapsed)
             beaconContainer:SetAlpha(transitionAlpha)
         end
     elseif transitionPhase == "FADE_IN" then
-        local dur = PB.FALLBACK_FADE_IN_SECONDS or 0.18
+        local dur = PS.FALLBACK_FADE_IN_SECONDS or 0.18
         transitionAlpha = transitionAlpha + (elapsed / dur)
         if transitionAlpha >= 1 then
             StopTransition(1.0)
@@ -1429,40 +1429,40 @@ local function UpdateBeaconVisuals(beacon, db, forceLayout)
         end
     end
 
-    local texturePath, texCoords = PB.GetBeaconIconInfo(false)
+    local texturePath, texCoords = PS.GetBeaconIconInfo(false)
     beacon:ApplyIcon(texturePath, texCoords)
 
-    local stateKey, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, isMounted, isPassive = PB.EvaluatePetState()
+    local stateKey, color, alpha, shouldPulse, _, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha, isMounted, isPassive = PS.EvaluatePetState()
     beacon:ApplyVisualState(color, alpha, shouldPulse, useSecretLowHealth, secretOverlayAlpha, secretBeaconAlpha)
 
-    local badgeType = PB.EvaluatePetBadge(isPassive)
+    local badgeType = PS.EvaluatePetBadge(isPassive)
     beacon:ApplyBadge(badgeType)
 
     local allowTransitionPulse = (db.pulseOnStateChange ~= false)
-    local debounceAttackingLeave = PB.IsPetOrPlayerInCombat()
+    local debounceAttackingLeave = PS.IsPetOrPlayerInCombat()
     beacon:UpdateTransitionPulses(stateKey, color, shouldPulse, isMounted, badgeType, allowTransitionPulse, debounceAttackingLeave)
 end
 
-function PB.HideBeacon()
-    PB.RestorePetNamePlate()
+function PS.HideBeacon()
+    PS.RestorePetNamePlate()
     StopTransition(1.0)
-    PB.ClearWorldPositionHistory()
+    PS.ClearWorldPositionHistory()
     ClearAnchorCache()
     SetDisplayMode("HIDDEN")
     if worldBeacon then
         worldBeacon:ResetTransitionTracking()
         worldBeacon:StopPulse()
-        worldBeacon:ApplyBadge(PB.BADGES.NONE)
+        worldBeacon:ApplyBadge(PS.BADGES.NONE)
         worldBeacon:Hide()
     end
     if beaconContainer then
         beaconContainer:Hide()
     end
-    PB.SyncFallbackMover()
+    PS.SyncFallbackMover()
 end
 
-function PB.FindPetNamePlate()
-    PB.petPlateForbidden = false
+function PS.FindPetNamePlate()
+    PS.petPlateForbidden = false
 
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then
         return nil
@@ -1471,7 +1471,7 @@ function PB.FindPetNamePlate()
     local plate = C_NamePlate.GetNamePlateForUnit("pet")
     if plate then
         if plate.IsForbidden and plate:IsForbidden() then
-            PB.petPlateForbidden = true
+            PS.petPlateForbidden = true
             return nil
         end
         return plate
@@ -1480,23 +1480,23 @@ function PB.FindPetNamePlate()
     -- Check forbidden plates only to report instance restrictions in the Options status note
     local ok, rawPlate = pcall(C_NamePlate.GetNamePlateForUnit, "pet", true)
     if ok and rawPlate and rawPlate.IsForbidden and rawPlate:IsForbidden() then
-        PB.petPlateForbidden = true
+        PS.petPlateForbidden = true
     end
 
     return nil
 end
 
-function PB.GetBeaconDebugSummary()
+function PS.GetBeaconDebugSummary()
     local shown = beaconContainer and beaconContainer:IsShown() or false
     local childShown = worldBeacon and worldBeacon:IsShown() or false
     local cAlpha = beaconContainer and beaconContainer:GetAlpha() or -1
     local strata = beaconContainer and beaconContainer:GetFrameStrata() or "none"
-    local hasPet = PB.HasActivePet()
-    local plate = PB.petPlate ~= nil
-    local fb = PB.db and PB.db.fallbackEnabled
-    local locked = PB.db and PB.db.fallbackLocked
-    local fx = PB.db and PB.db.fallbackX or 0
-    local fy = PB.db and PB.db.fallbackY or 0
+    local hasPet = PS.HasActivePet()
+    local plate = PS.petPlate ~= nil
+    local fb = PS.db and PS.db.fallbackEnabled
+    local locked = PS.db and PS.db.fallbackLocked
+    local fx = PS.db and PS.db.fallbackX or 0
+    local fy = PS.db and PS.db.fallbackY or 0
     return string.format(
         "mode=%s anchor=%s phase=%s shown=%s/%s alpha=%.2f strata=%s pet=%s plate=%s forbidden=%s lastPos=%s fb=%s locked=%s pos=(%d,%d)",
         tostring(displayMode),
@@ -1508,7 +1508,7 @@ function PB.GetBeaconDebugSummary()
         tostring(strata),
         tostring(hasPet),
         tostring(plate),
-        tostring(PB.petPlateForbidden),
+        tostring(PS.petPlateForbidden),
         tostring(hasLastWorldPos),
         tostring(fb),
         tostring(locked),
@@ -1517,29 +1517,29 @@ function PB.GetBeaconDebugSummary()
     )
 end
 
-function PB.RefreshBeacon(forceLayout)
-    if not PB.isSupportedClass or not PB.db then
-        PB.HideBeacon()
+function PS.RefreshBeacon(forceLayout)
+    if not PS.isSupportedClass or not PS.db then
+        PS.HideBeacon()
         return
     end
 
-    if not PB.db.enabled or not PB.HasActivePet() then
-        PB.petPlate = nil
-        PB.petPlateForbidden = false
-        PB.HideBeacon()
+    if not PS.db.enabled or not PS.HasActivePet() then
+        PS.petPlate = nil
+        PS.petPlateForbidden = false
+        PS.HideBeacon()
         return
     end
 
-    local db = PB.db
-    local plate = PB.FindPetNamePlate()
-    PB.petPlate = plate
+    local db = PS.db
+    local plate = PS.FindPetNamePlate()
+    PS.petPlate = plate
     local hasLivePlate = IsLivePlateVisible(plate)
 
     if hasLivePlate then
         if db.hidePetNameplate then
-            PB.SuppressPetNamePlate(plate)
+            PS.SuppressPetNamePlate(plate)
         else
-            PB.RestorePetNamePlate()
+            PS.RestorePetNamePlate()
         end
 
         local beacon = EnsureWorldBeacon()
@@ -1576,26 +1576,26 @@ function PB.RefreshBeacon(forceLayout)
             beacon:Show()
         end
 
-        PB.CaptureWorldBeaconPosition()
+        PS.CaptureWorldBeaconPosition()
 
         if wasNotWorld or (fallbackMover and fallbackMover:IsShown()) then
-            PB.SyncFallbackMover()
+            PS.SyncFallbackMover()
         end
         return
     end
 
     -- No accessible pet nameplate currently visible
-    PB.RestorePetNamePlate()
+    PS.RestorePetNamePlate()
 
     if not db.fallbackEnabled then
-        PB.HideBeacon()
+        PS.HideBeacon()
         return
     end
 
     local beacon = EnsureWorldBeacon()
     UpdateBeaconVisuals(beacon, db, forceLayout)
 
-    if displayMode == "WORLD" and not PB.petPlateForbidden then
+    if displayMode == "WORLD" and not PS.petPlateForbidden then
         -- Hold open-world state briefly before switching to static fallback
         SetDisplayMode("HOLD")
         holdStartTime = GetTime and GetTime() or 0
@@ -1623,20 +1623,20 @@ function PB.RefreshBeacon(forceLayout)
 
     if displayMode == "HOLD" then
         local now = GetTime and GetTime() or 0
-        local holdExpired = PB.petPlateForbidden
-            or ((now - (holdStartTime or now)) >= (PB.FALLBACK_HOLD_SECONDS or 0.3))
+        local holdExpired = PS.petPlateForbidden
+            or ((now - (holdStartTime or now)) >= (PS.FALLBACK_HOLD_SECONDS or 0.3))
 
         if holdExpired then
             if beaconContainer:IsShown() and hasLastWorldPos then
                 StartFadeOutTo("STATIC")
             else
-                PB.ClearWorldPositionHistory()
+                PS.ClearWorldPositionHistory()
                 SetDisplayMode("STATIC")
                 ApplyStaticAnchor(true)
                 beaconContainer:Show()
                 beacon:Show()
                 StartFadeIn(0)
-                PB.SyncFallbackMover()
+                PS.SyncFallbackMover()
             end
             return
         end
@@ -1669,13 +1669,13 @@ function PB.RefreshBeacon(forceLayout)
             beacon:Show()
         end
         if fallbackMover and fallbackMover:IsShown() then
-            PB.SyncFallbackMover()
+            PS.SyncFallbackMover()
         end
         return
     end
 
     -- Entering static fallback directly (from HIDDEN or forbidden plate)
-    PB.ClearWorldPositionHistory()
+    PS.ClearWorldPositionHistory()
     SetDisplayMode("STATIC")
     ApplyStaticAnchor(true)
     if not beaconContainer:IsShown() then
@@ -1685,5 +1685,5 @@ function PB.RefreshBeacon(forceLayout)
         beacon:Show()
     end
     StartFadeIn(0)
-    PB.SyncFallbackMover()
+    PS.SyncFallbackMover()
 end

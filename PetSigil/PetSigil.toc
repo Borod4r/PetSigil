@@ -1,10 +1,10 @@
 ## Interface: 16001
-## Title: PetBeacon
+## Title: PetSigil
 ## Notes: Standalone circular world-space tracking beacon above your active Warlock or Hunter pet.
-## Author: PetBeacon
+## Author: PetSigil
 ## Version: 1.1.0
-## IconTexture: Interface\AddOns\PetBeacon\Textures\Icon.tga
-## SavedVariables: PetBeaconDB
+## IconTexture: Interface\AddOns\PetSigil\Textures\Icon.tga
+## SavedVariables: PetSigilDB, PetBeaconDB
 
 Core.lua
 Profiles.lua
