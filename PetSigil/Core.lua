@@ -8,6 +8,14 @@ PS.ICON_STYLE_PET = "pet"
 PS.ICON_STYLE_DEMON = "demon" -- Legacy saved value alias migrated to PS.ICON_STYLE_PET
 PS.ICON_STYLE_STATIC = "static"
 
+PS.EXTRA_PETS_BEACON = "beacon"
+PS.EXTRA_PETS_HIDE = "hide"
+PS.EXTRA_PETS_IGNORE = "ignore"
+
+PS.SECONDARY_SIZE_SCALE = 0.70
+PS.SECONDARY_MIN_SIZE = 16
+PS.SECONDARY_OPACITY_SCALE = 0.85
+
 PS.DEFAULTS = {
     enabled = true,
     hidePetNameplate = true,
@@ -19,6 +27,7 @@ PS.DEFAULTS = {
     fallbackX = 0,
     fallbackY = -140,
     iconStyle = PS.ICON_STYLE_PET,
+    extraPetsMode = PS.EXTRA_PETS_BEACON,
     size = 34,
     offsetY = 12,
     offsetX = 0,
@@ -226,9 +235,8 @@ local signatureSpellsBuilt = false
 local cachedPhaseShiftName = nil
 
 local cachedLowHealthThreshold = nil
-local cachedLowHealthBaseAlpha = nil
 local cachedOverlayCurve = nil
-local cachedBeaconAlphaCurve = nil
+local cachedBeaconAlphaCurves = {}
 
 local function IsSafeValue(val)
     if issecretvalue and issecretvalue(val) then
@@ -248,35 +256,45 @@ local function EnsureSecretLowHealthCurves(threshold, baseAlpha)
         return nil, nil
     end
 
-    if cachedOverlayCurve and cachedBeaconAlphaCurve
-        and cachedLowHealthThreshold == threshold
-        and cachedLowHealthBaseAlpha == baseAlpha then
-        return cachedOverlayCurve, cachedBeaconAlphaCurve
+    local alphaKey = math.floor(((tonumber(baseAlpha) or 1.0) * 1000) + 0.5)
+    if cachedLowHealthThreshold ~= threshold then
+        cachedLowHealthThreshold = threshold
+        cachedOverlayCurve = nil
+        cachedBeaconAlphaCurves = {}
     end
 
     local frac = threshold / 100
-    local ok, overlayCurve, alphaCurve = pcall(function()
-        local oc = C_CurveUtil.CreateCurve()
-        oc:SetType(Enum.LuaCurveType.Step)
-        oc:AddPoint(0.0, 1.0)
-        oc:AddPoint(frac, 0.0)
-
-        local ac = C_CurveUtil.CreateCurve()
-        ac:SetType(Enum.LuaCurveType.Step)
-        ac:AddPoint(0.0, 1.0)
-        ac:AddPoint(frac, baseAlpha)
-        return oc, ac
-    end)
-
-    if not ok or not overlayCurve or not alphaCurve then
-        return nil, nil
+    if not cachedOverlayCurve then
+        local okOverlay, oc = pcall(function()
+            local c = C_CurveUtil.CreateCurve()
+            c:SetType(Enum.LuaCurveType.Step)
+            c:AddPoint(0.0, 1.0)
+            c:AddPoint(frac, 0.0)
+            return c
+        end)
+        if not okOverlay or not oc then
+            return nil, nil
+        end
+        cachedOverlayCurve = oc
     end
 
-    cachedLowHealthThreshold = threshold
-    cachedLowHealthBaseAlpha = baseAlpha
-    cachedOverlayCurve = overlayCurve
-    cachedBeaconAlphaCurve = alphaCurve
-    return overlayCurve, alphaCurve
+    local alphaCurve = cachedBeaconAlphaCurves[alphaKey]
+    if not alphaCurve then
+        local okAlpha, ac = pcall(function()
+            local c = C_CurveUtil.CreateCurve()
+            c:SetType(Enum.LuaCurveType.Step)
+            c:AddPoint(0.0, 1.0)
+            c:AddPoint(frac, baseAlpha)
+            return c
+        end)
+        if not okAlpha or not ac then
+            return nil, nil
+        end
+        cachedBeaconAlphaCurves[alphaKey] = ac
+        alphaCurve = ac
+    end
+
+    return cachedOverlayCurve, alphaCurve
 end
 
 local function GetSpellTextureSafe(spellID, fallbackPath)
@@ -470,24 +488,29 @@ function PS.DetectActiveDemonKey()
     return "enslaved"
 end
 
+function PS.GetStaticIconInfo(classFile)
+    local cls = classFile or PS.playerClass or PS.GetPlayerClass() or "WARLOCK"
+    local cfg = PS.GetClassConfig(cls)
+    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[cls]
+    if coords then
+        local padX = (coords[2] - coords[1]) * 0.06
+        local padY = (coords[4] - coords[3]) * 0.06
+        return CLASS_CREST_TEXTURE, {
+            coords[1] + padX,
+            coords[2] - padX,
+            coords[3] + padY,
+            coords[4] - padY,
+        }
+    end
+    return CLASS_CREST_TEXTURE, cfg.staticIconFallbackCoords
+end
+
 function PS.GetBeaconIconInfo(forPreview)
     local style = PS.db and PS.db.iconStyle or PS.ICON_STYLE_PET
     local classFile = PS.playerClass or PS.GetPlayerClass() or "WARLOCK"
-    local cfg = PS.GetClassConfig(classFile)
 
     if style == PS.ICON_STYLE_STATIC then
-        local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
-        if coords then
-            local padX = (coords[2] - coords[1]) * 0.06
-            local padY = (coords[4] - coords[3]) * 0.06
-            return CLASS_CREST_TEXTURE, {
-                coords[1] + padX,
-                coords[2] - padX,
-                coords[3] + padY,
-                coords[4] - padY,
-            }
-        end
-        return CLASS_CREST_TEXTURE, cfg.staticIconFallbackCoords
+        return PS.GetStaticIconInfo(classFile)
     end
 
     local exists = UnitExists("pet")
@@ -644,18 +667,22 @@ function PS.GetEffectivePetPassive()
     return stance == PS.STANCES.PASSIVE
 end
 
-function PS.GetPetLowHealthState()
+function PS.GetUnitLowHealthState(unit)
+    local targetUnit = unit or "pet"
     local threshold = PS.db and PS.db.lowHealthThreshold or PS.DEFAULTS.lowHealthThreshold
     if threshold <= 0 then
         return false, false
     end
-    local exists = UnitExists("pet")
-    if not IsSafeValue(exists) or not exists then
+    local okExists, exists = pcall(UnitExists, targetUnit)
+    if not okExists or not IsSafeValue(exists) or not exists then
         return false, false
     end
 
-    local maxHP = UnitHealthMax("pet")
-    local hp = UnitHealth("pet")
+    local okMax, maxHP = pcall(UnitHealthMax, targetUnit)
+    local okHP, hp = pcall(UnitHealth, targetUnit)
+    if not okMax or not okHP then
+        return false, false
+    end
     if not IsSafeValue(maxHP) or not IsSafeValue(hp) then
         return false, true
     end
@@ -666,12 +693,17 @@ function PS.GetPetLowHealthState()
     return ((hp / maxHP) * 100) < threshold, false
 end
 
+function PS.GetPetLowHealthState()
+    return PS.GetUnitLowHealthState("pet")
+end
+
 function PS.IsPetLowHealth()
     local isLow = PS.GetPetLowHealthState()
     return isLow
 end
 
-function PS.EvaluateSecretLowHealthAlphas(baseAlpha)
+function PS.EvaluateSecretLowHealthAlphas(baseAlpha, unit)
+    local targetUnit = unit or "pet"
     local threshold = PS.db and PS.db.lowHealthThreshold or PS.DEFAULTS.lowHealthThreshold
     if threshold <= 0 then
         return false, nil, nil
@@ -682,12 +714,12 @@ function PS.EvaluateSecretLowHealthAlphas(baseAlpha)
         return false, nil, nil
     end
 
-    local ok1, overlayAlpha = pcall(UnitHealthPercent, "pet", false, overlayCurve)
+    local ok1, overlayAlpha = pcall(UnitHealthPercent, targetUnit, false, overlayCurve)
     if not ok1 or (IsSafeValue(overlayAlpha) and overlayAlpha == nil) then
         return false, nil, nil
     end
 
-    local ok2, beaconAlpha = pcall(UnitHealthPercent, "pet", false, alphaCurve)
+    local ok2, beaconAlpha = pcall(UnitHealthPercent, targetUnit, false, alphaCurve)
     if not ok2 or (IsSafeValue(beaconAlpha) and beaconAlpha == nil) then
         return false, nil, nil
     end
@@ -852,6 +884,76 @@ function PS.IsPetAttacking()
     return false
 end
 
+function PS.IsUnitAttacking(unit)
+    if not IsSafeValue(unit) or type(unit) ~= "string" or unit == "" then
+        return false
+    end
+
+    local okExists, exists = pcall(UnitExists, unit)
+    if not okExists or not IsSafeValue(exists) or not exists then
+        return false
+    end
+
+    local targetToken = unit .. "target"
+    local okTarget, hasTarget = pcall(UnitExists, targetToken)
+    if okTarget and IsSafeValue(hasTarget) and hasTarget then
+        local okDead, targetDead = pcall(UnitIsDeadOrGhost, targetToken)
+        if not (okDead and IsSafeValue(targetDead) and targetDead) then
+            local hostilityKnown = false
+            if UnitCanAttack then
+                local okAtk, canAttack = pcall(UnitCanAttack, unit, targetToken)
+                if okAtk and IsSafeValue(canAttack) then
+                    hostilityKnown = true
+                    if canAttack == true then
+                        return true
+                    end
+                end
+            end
+            if not hostilityKnown and UnitIsEnemy then
+                local okEnemy, isEnemy = pcall(UnitIsEnemy, "player", targetToken)
+                if okEnemy and IsSafeValue(isEnemy) then
+                    hostilityKnown = true
+                    if isEnemy == true then
+                        return true
+                    end
+                end
+            end
+            -- Fallback only if hostility flags are secret while unit is in combat
+            if not hostilityKnown and UnitAffectingCombat then
+                local okC, unitCombat = pcall(UnitAffectingCombat, unit)
+                if okC and IsSafeValue(unitCombat) and unitCombat then
+                    return true
+                end
+            end
+        end
+    end
+
+    local inCombat = PS.IsPlayerInCombat()
+    if not inCombat and UnitAffectingCombat then
+        local okC, unitCombat = pcall(UnitAffectingCombat, unit)
+        if okC and IsSafeValue(unitCombat) and unitCombat then
+            inCombat = true
+        end
+    end
+
+    if inCombat then
+        if UnitCastingInfo then
+            local okCast, spellName = pcall(UnitCastingInfo, unit)
+            if okCast and IsSafeValue(spellName) and spellName ~= nil then
+                return true
+            end
+        end
+        if UnitChannelInfo then
+            local okChan, spellName = pcall(UnitChannelInfo, unit)
+            if okChan and IsSafeValue(spellName) and spellName ~= nil then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
 function PS.EvaluatePetState()
     local normalOpacity = ((PS.db and PS.db.opacity) or PS.DEFAULTS.opacity) / 100
     local isMounted, stance = PS.SyncMountedPetState()
@@ -951,20 +1053,21 @@ function PS.IsPetPhaseShifted()
     return false
 end
 
-function PS.IsPetCrowdControlled()
-    local exists = UnitExists("pet")
-    if not IsSafeValue(exists) or not exists then
+function PS.IsUnitCrowdControlled(unit)
+    local targetUnit = unit or "pet"
+    local okExists, exists = pcall(UnitExists, targetUnit)
+    if not okExists or not IsSafeValue(exists) or not exists then
         return false
     end
 
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        local okCC, ccAura = pcall(C_UnitAuras.GetAuraDataByIndex, "pet", 1, "HARMFUL|CROWD_CONTROL")
+        local okCC, ccAura = pcall(C_UnitAuras.GetAuraDataByIndex, targetUnit, 1, "HARMFUL|CROWD_CONTROL")
         if okCC and ccAura then
             return true
         end
 
         for i = 1, 40 do
-            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "pet", i, "HARMFUL")
+            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, targetUnit, i, "HARMFUL")
             if not ok or not aura then
                 break
             end
@@ -974,7 +1077,7 @@ function PS.IsPetCrowdControlled()
         end
     elseif UnitDebuff then
         for i = 1, 40 do
-            local ok, name, _, _, _, _, _, _, _, _, spellID = pcall(UnitDebuff, "pet", i)
+            local ok, name, _, _, _, _, _, _, _, _, spellID = pcall(UnitDebuff, targetUnit, i)
             if not ok or not name then
                 break
             end
@@ -985,6 +1088,10 @@ function PS.IsPetCrowdControlled()
     end
 
     return false
+end
+
+function PS.IsPetCrowdControlled()
+    return PS.IsUnitCrowdControlled("pet")
 end
 
 local function IsPetEngagedInCombat()

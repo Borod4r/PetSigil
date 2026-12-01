@@ -8,6 +8,8 @@
 
 Core.lua
 Profiles.lua
+NamePlates.lua
 Beacon.lua
+SecondaryPets.lua
 Options.lua
 Events.lua

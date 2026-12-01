@@ -14,7 +14,7 @@ local previewMockPlate = nil
 local previewPlaceholder = nil
 local previewStateText = nil
 local statusText = nil
-local dropdownMenu = nil
+local customDropdownMenus = {}
 local profileDropdownMenu = nil
 local profileMenuButtons = {}
 local popupsRegistered = false
@@ -23,7 +23,7 @@ local isUpdatingScroll = false
 local previewModeIndex = 1
 
 local OPTIONS_CONTENT_WIDTH = 600
-local OPTIONS_CONTENT_HEIGHT = 656
+local OPTIONS_CONTENT_HEIGHT = 684
 local OPTIONS_SCROLL_STEP = 36
 
 local PREVIEW_MODES = {
@@ -45,6 +45,14 @@ local function GetIconStyleOptions()
     return {
         { value = PS.ICON_STYLE_PET, label = cfg.activePetLabel },
         { value = PS.ICON_STYLE_STATIC, label = "Static Marker" },
+    }
+end
+
+local function GetExtraPetsOptions()
+    return {
+        { value = PS.EXTRA_PETS_BEACON, label = "Secondary Beacons" },
+        { value = PS.EXTRA_PETS_HIDE, label = "Hide Nameplates Only" },
+        { value = PS.EXTRA_PETS_IGNORE, label = "Default (Ignore)" },
     }
 end
 
@@ -224,8 +232,7 @@ local function CreateCustomSlider(parent, labelText, limits, formatFn, onValueCh
     return container
 end
 
-local function GetIconStyleLabel(value)
-    local options = GetIconStyleOptions()
+local function GetOptionLabel(options, value)
     for i = 1, #options do
         if options[i].value == value then
             return options[i].label
@@ -234,11 +241,22 @@ local function GetIconStyleLabel(value)
     return options[1].label
 end
 
-local function CloseDropdownMenu()
-    if dropdownMenu and dropdownMenu:IsShown() then
-        dropdownMenu:Hide()
+local function GetIconStyleLabel(value)
+    return GetOptionLabel(GetIconStyleOptions(), value)
+end
+
+local function GetExtraPetsLabel(value)
+    return GetOptionLabel(GetExtraPetsOptions(), value)
+end
+
+local function CloseDropdownMenu(exceptMenu)
+    for i = 1, #customDropdownMenus do
+        local menu = customDropdownMenus[i]
+        if menu ~= exceptMenu and menu:IsShown() then
+            menu:Hide()
+        end
     end
-    if profileDropdownMenu and profileDropdownMenu:IsShown() then
+    if profileDropdownMenu and profileDropdownMenu ~= exceptMenu and profileDropdownMenu:IsShown() then
         profileDropdownMenu:Hide()
     end
 end
@@ -469,9 +487,7 @@ local function CreateProfileBar(parent, menuParent)
     ApplyBorderTextures(profileDropdownMenu, 0.55, 0.38, 0.78, 0.95)
 
     button:SetScript("OnClick", function()
-        if dropdownMenu and dropdownMenu:IsShown() then
-            dropdownMenu:Hide()
-        end
+        CloseDropdownMenu(profileDropdownMenu)
         if profileDropdownMenu:IsShown() then
             profileDropdownMenu:Hide()
         else
@@ -539,8 +555,7 @@ local function CreateProfileBar(parent, menuParent)
     return bar
 end
 
-local function CreateCustomDropdown(parent, labelText, onSelect, menuParent)
-    local options = GetIconStyleOptions()
+local function CreateCustomDropdown(parent, labelText, options, onSelect, menuParent, tooltipTitle, tooltipBody)
     local container = CreateFrame("Frame", nil, parent)
     container:SetSize(310, 44)
 
@@ -571,23 +586,24 @@ local function CreateCustomDropdown(parent, labelText, onSelect, menuParent)
     highlight:SetAllPoints(button)
     highlight:SetColorTexture(0.68, 0.36, 0.98, 0.18)
 
-    dropdownMenu = CreateFrame("Frame", nil, menuParent or container)
-    dropdownMenu:SetFrameStrata("DIALOG")
-    dropdownMenu:SetFrameLevel(button:GetFrameLevel() + 20)
-    dropdownMenu:SetSize(200, (#options * 24) + 6)
-    dropdownMenu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
-    dropdownMenu:Hide()
+    local menu = CreateFrame("Frame", nil, menuParent or container)
+    menu:SetFrameStrata("DIALOG")
+    menu:SetFrameLevel(button:GetFrameLevel() + 20)
+    menu:SetSize(200, (#options * 24) + 6)
+    menu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
+    menu:Hide()
+    customDropdownMenus[#customDropdownMenus + 1] = menu
 
-    local menuBg = dropdownMenu:CreateTexture(nil, "BACKGROUND")
-    menuBg:SetAllPoints(dropdownMenu)
+    local menuBg = menu:CreateTexture(nil, "BACKGROUND")
+    menuBg:SetAllPoints(menu)
     menuBg:SetColorTexture(0.07, 0.07, 0.10, 0.98)
-    ApplyBorderTextures(dropdownMenu, 0.55, 0.38, 0.78, 0.95)
+    ApplyBorderTextures(menu, 0.55, 0.38, 0.78, 0.95)
 
     for i = 1, #options do
         local opt = options[i]
-        local item = CreateFrame("Button", nil, dropdownMenu)
+        local item = CreateFrame("Button", nil, menu)
         item:SetSize(194, 22)
-        item:SetPoint("TOPLEFT", dropdownMenu, "TOPLEFT", 3, -3 - ((i - 1) * 24))
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 3, -3 - ((i - 1) * 24))
 
         local itemHL = item:CreateTexture(nil, "HIGHLIGHT")
         itemHL:SetAllPoints(item)
@@ -598,25 +614,41 @@ local function CreateCustomDropdown(parent, labelText, onSelect, menuParent)
         itemText:SetText(opt.label)
 
         item:SetScript("OnClick", function()
-            dropdownMenu:Hide()
+            menu:Hide()
             text:SetText(opt.label)
             onSelect(opt.value)
         end)
     end
 
     button:SetScript("OnClick", function()
-        if profileDropdownMenu and profileDropdownMenu:IsShown() then
-            profileDropdownMenu:Hide()
-        end
-        if dropdownMenu:IsShown() then
-            dropdownMenu:Hide()
+        CloseDropdownMenu(menu)
+        if menu:IsShown() then
+            menu:Hide()
         else
-            dropdownMenu:Show()
+            menu:Show()
         end
     end)
 
+    if tooltipTitle and tooltipBody then
+        button:SetScript("OnEnter", function(self)
+            if not GameTooltip then
+                return
+            end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(tooltipTitle, 1, 1, 1)
+            GameTooltip:AddLine(tooltipBody, 0.85, 0.85, 0.90, true)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
+        end)
+    end
+
     container.button = button
     container.text = text
+    container.menu = menu
     return container
 end
 
@@ -1181,6 +1213,9 @@ function PS.RefreshOptionsUI()
     end
     SyncDependentCheckboxLabels(db.enabled)
     controls.iconStyle.text:SetText(GetIconStyleLabel(db.iconStyle))
+    if controls.extraPetsMode then
+        controls.extraPetsMode.text:SetText(GetExtraPetsLabel(db.extraPetsMode))
+    end
     controls.size.slider:SetValue(db.size)
     controls.size.valueText:SetText(controls.size.formatFn(db.size))
     controls.offsetY.slider:SetValue(db.offsetY)
@@ -1397,7 +1432,7 @@ function PS.InitOptions()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Hide Own Pet Nameplate", 1, 1, 1)
         GameTooltip:AddLine(
-            "Hides your own pet's Blizzard or EllesmereUI nameplate while PetSigil is enabled so only the beacon appears. Other players' pets and NPCs are unaffected.",
+            "Hides your own pet's Blizzard or EllesmereUI nameplate (and secondary pet/guardian nameplates when Extra Pets & Guardians is set to Secondary Beacons) while PetSigil is enabled so only beacons appear. Other players' pets and NPCs are unaffected.",
             0.85, 0.85, 0.90, true
         )
         GameTooltip:Show()
@@ -1516,11 +1551,26 @@ function PS.InitOptions()
     controls.pulseOnStateChangeLabel = pulseChangeLabel
 
     -- Icon Style dropdown
-    local iconStyleDrop = CreateCustomDropdown(content, "Icon Style", function(value)
+    local iconStyleDrop = CreateCustomDropdown(content, "Icon Style", GetIconStyleOptions(), function(value)
         PS.SetSetting("iconStyle", value)
     end, panel)
     iconStyleDrop:SetPoint("TOPLEFT", pulseChangeCheck, "BOTTOMLEFT", 2, -6)
     controls.iconStyle = iconStyleDrop
+
+    -- Extra Pets & Guardians dropdown
+    local extraPetsDrop = CreateCustomDropdown(
+        content,
+        "Extra Pets & Guardians",
+        GetExtraPetsOptions(),
+        function(value)
+            PS.SetSetting("extraPetsMode", value)
+        end,
+        panel,
+        "Extra Pets & Guardians",
+        "Controls how PetSigil handles additional owned combat pets and guardians (e.g., Hunter's Hawk, Animal Companion, Dire Beasts, or Warlock minions; excludes non-combat vanity pets).\n\nSecondary Beacons: Displays a compact 70% world-space beacon (live 2D portrait, Low Health, Attacking, and CC alerts) and hides their nameplate when Hide Own Pet Nameplate is enabled.\nHide Nameplates Only: Suppresses their default/EllesmereUI nameplates without showing secondary beacons.\nDefault (Ignore): Leaves extra pets and guardians untouched."
+    )
+    extraPetsDrop:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -4)
+    controls.extraPetsMode = extraPetsDrop
 
     -- Beacon Size slider
     local sizeSlider = CreateCustomSlider(content, "Beacon Size", PS.LIMITS.size, function(v)
@@ -1528,7 +1578,7 @@ function PS.InitOptions()
     end, function(v)
         PS.SetSetting("size", v)
     end)
-    sizeSlider:SetPoint("TOPLEFT", iconStyleDrop, "BOTTOMLEFT", 0, -6)
+    sizeSlider:SetPoint("TOPLEFT", extraPetsDrop, "BOTTOMLEFT", 0, -6)
     controls.size = sizeSlider
 
     -- Vertical Offset (Y) slider
@@ -1651,7 +1701,7 @@ function PS.InitOptions()
 
     -- Static Fallback section bar across bottom
     local fallbackBar = CreateStaticFallbackBar(content)
-    fallbackBar:SetPoint("TOPLEFT", profileBar, "BOTTOMLEFT", 0, -463)
+    fallbackBar:SetPoint("TOPLEFT", profileBar, "BOTTOMLEFT", 0, -482)
     controls.fallbackBar = fallbackBar
 
     -- Modern Settings API & legacy InterfaceOptions callbacks

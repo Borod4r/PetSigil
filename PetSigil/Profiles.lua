@@ -107,6 +107,13 @@ local function NormalizeIconStyle(style)
     return PS.DEFAULTS.iconStyle
 end
 
+local function NormalizeExtraPetsMode(mode)
+    if mode == PS.EXTRA_PETS_BEACON or mode == PS.EXTRA_PETS_HIDE or mode == PS.EXTRA_PETS_IGNORE then
+        return mode
+    end
+    return PS.DEFAULTS.extraPetsMode
+end
+
 local function ClampFallbackCoord(value, fallback)
     local n = tonumber(value)
     if not n then
@@ -165,6 +172,7 @@ local function SanitizeProfile(raw, treatLegacyWarlockDefaultAsAuto)
     profile.fallbackY = ClampFallbackCoord(src.fallbackY, PS.DEFAULTS.fallbackY)
 
     profile.iconStyle = NormalizeIconStyle(src.iconStyle)
+    profile.extraPetsMode = NormalizeExtraPetsMode(src.extraPetsMode)
     profile.size = PS.ClampStep(src.size, PS.LIMITS.size, PS.DEFAULTS.size)
     profile.offsetY = PS.ClampStep(src.offsetY, PS.LIMITS.offsetY, PS.DEFAULTS.offsetY)
     profile.offsetX = PS.ClampStep(src.offsetX, PS.LIMITS.offsetX, PS.DEFAULTS.offsetX)
@@ -678,6 +686,8 @@ function PS.SetSetting(key, value)
         value = PS.ClampStep(value, PS.LIMITS[key], PS.DEFAULTS[key])
     elseif key == "iconStyle" then
         value = NormalizeIconStyle(value)
+    elseif key == "extraPetsMode" then
+        value = NormalizeExtraPetsMode(value)
     elseif key == "fallbackX" or key == "fallbackY" then
         value = ClampFallbackCoord(value, PS.DEFAULTS[key])
     elseif key == "enabled" or key == "hidePetNameplate" or key == "showCCBadge"

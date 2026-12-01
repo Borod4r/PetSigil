@@ -1,4 +1,4 @@
--- PetSigil: Circular world-space & static fallback beacon widget, transitions, mover, and own-pet plate hiding
+-- PetSigil: Circular beacon widget factory, primary world-space & static fallback beacon, transitions, and mover
 local _, PS = ...
 
 local beaconContainer = nil
@@ -24,232 +24,6 @@ local transitionPhase = nil  -- nil | "FADE_OUT" | "FADE_IN"
 local transitionTarget = nil -- nil | "WORLD" | "STATIC"
 local transitionAlpha = 1.0
 local isDraggingMover = false
-
--- Weak external tracking for own-pet nameplate suppression (never writes fields onto Blizzard/addon frames)
-local suppressedPlate = nil
-local suppressedChildren = setmetatable({}, { __mode = "k" })
-local hookedPlates = setmetatable({}, { __mode = "k" })
-local hookedChildren = setmetatable({}, { __mode = "k" })
-local driverHooksInstalled = false
-local alphaGuard = false
-
-local function IsFrameAccessible(frame)
-    if not frame then
-        return false
-    end
-    if frame.IsForbidden and frame:IsForbidden() then
-        return false
-    end
-    return true
-end
-
-local function SetAlphaGuarded(frame, alpha)
-    if not IsFrameAccessible(frame) or not frame.SetAlpha then
-        return
-    end
-    alphaGuard = true
-    pcall(frame.SetAlpha, frame, alpha)
-    alphaGuard = false
-end
-
-local function ShouldRestoreChildAlpha(child, oldPlate)
-    if not IsFrameAccessible(child) then
-        return false
-    end
-    local parent = child.GetParent and child:GetParent() or nil
-    if parent == nil or parent == oldPlate or parent == UIParent then
-        return true
-    end
-    if parent.IsShown and parent:IsShown() then
-        return true
-    end
-    return false
-end
-
-local function HookSuppressedChild(child)
-    if hookedChildren[child] or not hooksecurefunc then
-        return
-    end
-    hookedChildren[child] = true
-
-    if child.SetAlpha then
-        hooksecurefunc(child, "SetAlpha", function(self)
-            if alphaGuard then
-                return
-            end
-            local ownerPlate = suppressedChildren[self]
-            if ownerPlate and suppressedPlate == ownerPlate
-                and self.GetParent and self:GetParent() == ownerPlate then
-                SetAlphaGuarded(self, 0)
-            end
-        end)
-    end
-
-    if child.Show then
-        hooksecurefunc(child, "Show", function(self)
-            if alphaGuard then
-                return
-            end
-            local ownerPlate = suppressedChildren[self]
-            if ownerPlate and suppressedPlate == ownerPlate
-                and self.GetParent and self:GetParent() == ownerPlate then
-                SetAlphaGuarded(self, 0)
-            end
-        end)
-    end
-
-    if child.SetParent then
-        hooksecurefunc(child, "SetParent", function(self, newParent)
-            if alphaGuard then
-                return
-            end
-            local ownerPlate = suppressedChildren[self]
-            if ownerPlate and newParent ~= ownerPlate then
-                suppressedChildren[self] = nil
-                if newParent == UIParent or (newParent and newParent.IsShown and newParent:IsShown()) then
-                    SetAlphaGuarded(self, 1)
-                end
-            end
-        end)
-    end
-end
-
-local function SuppressChildFrame(child, ownerPlate)
-    if not IsFrameAccessible(child) or child == worldBeacon or child == beaconContainer or child == fallbackMover then
-        return
-    end
-    suppressedChildren[child] = ownerPlate
-    HookSuppressedChild(child)
-    SetAlphaGuarded(child, 0)
-end
-
-local function HookSuppressedPlate(plate)
-    if hookedPlates[plate] then
-        return
-    end
-    hookedPlates[plate] = true
-
-    if hooksecurefunc and plate.SetAlpha then
-        hooksecurefunc(plate, "SetAlpha", function(self)
-            if alphaGuard then
-                return
-            end
-            if suppressedPlate == self then
-                SetAlphaGuarded(self, 0)
-            end
-        end)
-    end
-
-    if plate.HookScript then
-        pcall(plate.HookScript, plate, "OnHide", function(self)
-            if suppressedPlate == self then
-                PS.RestorePetNamePlate()
-            end
-        end)
-    end
-end
-
-function PS.RestorePetNamePlate()
-    local oldPlate = suppressedPlate
-    suppressedPlate = nil
-
-    local childrenToRestore = {}
-    for child in pairs(suppressedChildren) do
-        childrenToRestore[#childrenToRestore + 1] = child
-        suppressedChildren[child] = nil
-    end
-
-    if oldPlate and IsFrameAccessible(oldPlate) then
-        SetAlphaGuarded(oldPlate, 1)
-    end
-
-    for i = 1, #childrenToRestore do
-        local child = childrenToRestore[i]
-        if ShouldRestoreChildAlpha(child, oldPlate) then
-            SetAlphaGuarded(child, 1)
-        end
-    end
-end
-
-function PS.SuppressPetNamePlate(plate)
-    if not IsFrameAccessible(plate) then
-        PS.RestorePetNamePlate()
-        return
-    end
-
-    if suppressedPlate and suppressedPlate ~= plate then
-        PS.RestorePetNamePlate()
-    end
-
-    suppressedPlate = plate
-    HookSuppressedPlate(plate)
-    SetAlphaGuarded(plate, 0)
-
-    if plate.UnitFrame and IsFrameAccessible(plate.UnitFrame)
-        and plate.UnitFrame.GetParent and plate.UnitFrame:GetParent() == plate then
-        SuppressChildFrame(plate.UnitFrame, plate)
-    end
-
-    if plate.GetChildren then
-        local numChildren = select("#", plate:GetChildren())
-        for i = 1, numChildren do
-            local child = select(i, plate:GetChildren())
-            SuppressChildFrame(child, plate)
-        end
-    end
-end
-
-function PS.InstallNamePlateDriverHooks()
-    if driverHooksInstalled or not (NamePlateDriverFrame and hooksecurefunc) then
-        return
-    end
-    driverHooksInstalled = true
-
-    if NamePlateDriverFrame.OnNamePlateAdded then
-        hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
-            if not PS.isSupportedClass or not PS.db or not PS.IsSafeValue(unit) or type(unit) ~= "string" then
-                return
-            end
-
-            local ok, isPet = pcall(UnitIsUnit, unit, "pet")
-            local isOwnPet = ok and PS.IsSafeValue(isPet) and isPet == true
-
-            -- If Blizzard recycled our previously suppressed plate for a different unit, restore immediately
-            if suppressedPlate and not isOwnPet and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
-                local addedPlate = C_NamePlate.GetNamePlateForUnit(unit)
-                if addedPlate == suppressedPlate then
-                    PS.RestorePetNamePlate()
-                end
-            end
-
-            if isOwnPet and PS.db.enabled and PS.db.hidePetNameplate and PS.HasActivePet() then
-                PS.petPlateUnit = unit
-                local plate = PS.FindPetNamePlate()
-                if plate then
-                    PS.SuppressPetNamePlate(plate)
-                end
-            end
-        end)
-    end
-
-    if NamePlateDriverFrame.OnNamePlateRemoved then
-        hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
-            if not suppressedPlate or not PS.IsSafeValue(unit) then
-                return
-            end
-            if unit == PS.petPlateUnit then
-                PS.RestorePetNamePlate()
-                return
-            end
-            if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
-                local livePetPlate = C_NamePlate.GetNamePlateForUnit("pet")
-                if livePetPlate ~= suppressedPlate then
-                    PS.RestorePetNamePlate()
-                end
-            end
-        end)
-    end
-end
 
 local PULSE_PROFILE_URGENT = {
     duration = 1.05,
@@ -957,12 +731,14 @@ local function EnsureWorldBeacon()
         beaconContainer:SetAlpha(1.0)
         beaconContainer:Hide()
         appliedStrata = "BACKGROUND"
+        PS.RegisterProtectedFrame(beaconContainer)
     end
     if not worldBeacon then
         worldBeacon = PS.CreateBeaconWidget(beaconContainer, nil, 10)
         worldBeacon:ClearAllPoints()
         worldBeacon:SetPoint("CENTER", beaconContainer, "CENTER", 0, 0)
         worldBeacon:Hide()
+        PS.RegisterProtectedFrame(worldBeacon)
     end
     return worldBeacon
 end
@@ -1009,19 +785,6 @@ local function ApplyStaticAnchor(forceLayout)
             anchoredFallbackY = db.fallbackY
         end
     end
-end
-
-local function IsLivePlateVisible(plate)
-    if not plate or not IsFrameAccessible(plate) then
-        return false
-    end
-    if not plate:IsShown() then
-        return false
-    end
-    if plate.IsVisible and not plate:IsVisible() then
-        return false
-    end
-    return true
 end
 
 local function ApplyWorldAnchor(plate, forceLayout)
@@ -1091,7 +854,7 @@ function PS.CaptureWorldBeaconPosition()
     end
 
     -- Fallback: derive screen center from plate geometry if safe on this client build
-    if anchoredPlate and IsFrameAccessible(anchoredPlate) and anchoredPlate.GetCenter then
+    if anchoredPlate and PS.IsFrameAccessible(anchoredPlate) and anchoredPlate.GetCenter then
         local okP, px, py = pcall(anchoredPlate.GetCenter, anchoredPlate)
         local okH, ph = pcall(anchoredPlate.GetHeight, anchoredPlate)
         if okP and okH and PS.IsSafeValue(px) and PS.IsSafeValue(py) and PS.IsSafeValue(ph)
@@ -1234,6 +997,7 @@ local function EnsureFallbackMover()
     end)
 
     fallbackMover = mover
+    PS.RegisterProtectedFrame(mover)
     return mover
 end
 
@@ -1351,7 +1115,7 @@ OnTransitionUpdate = function(_, elapsed)
             if target == "STATIC" then
                 local livePlate = PS.FindPetNamePlate()
                 PS.petPlate = livePlate
-                if IsLivePlateVisible(livePlate) then
+                if PS.IsLivePlateVisible(livePlate) then
                     if PS.db.hidePetNameplate then
                         PS.SuppressPetNamePlate(livePlate)
                     else
@@ -1380,7 +1144,7 @@ OnTransitionUpdate = function(_, elapsed)
             elseif target == "WORLD" then
                 local livePlate = PS.FindPetNamePlate()
                 PS.petPlate = livePlate
-                if IsLivePlateVisible(livePlate) then
+                if PS.IsLivePlateVisible(livePlate) then
                     if PS.db.hidePetNameplate then
                         PS.SuppressPetNamePlate(livePlate)
                     else
@@ -1461,31 +1225,6 @@ function PS.HideBeacon()
     PS.SyncFallbackMover()
 end
 
-function PS.FindPetNamePlate()
-    PS.petPlateForbidden = false
-
-    if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then
-        return nil
-    end
-
-    local plate = C_NamePlate.GetNamePlateForUnit("pet")
-    if plate then
-        if plate.IsForbidden and plate:IsForbidden() then
-            PS.petPlateForbidden = true
-            return nil
-        end
-        return plate
-    end
-
-    -- Check forbidden plates only to report instance restrictions in the Options status note
-    local ok, rawPlate = pcall(C_NamePlate.GetNamePlateForUnit, "pet", true)
-    if ok and rawPlate and rawPlate.IsForbidden and rawPlate:IsForbidden() then
-        PS.petPlateForbidden = true
-    end
-
-    return nil
-end
-
 function PS.GetBeaconDebugSummary()
     local shown = beaconContainer and beaconContainer:IsShown() or false
     local childShown = worldBeacon and worldBeacon:IsShown() or false
@@ -1497,8 +1236,10 @@ function PS.GetBeaconDebugSummary()
     local locked = PS.db and PS.db.fallbackLocked
     local fx = PS.db and PS.db.fallbackX or 0
     local fy = PS.db and PS.db.fallbackY or 0
+    local extraMode = (PS.db and PS.db.extraPetsMode) or PS.DEFAULTS.extraPetsMode
+    local secCount = PS.GetSecondaryDebugCount and PS.GetSecondaryDebugCount() or 0
     return string.format(
-        "mode=%s anchor=%s phase=%s shown=%s/%s alpha=%.2f strata=%s pet=%s plate=%s forbidden=%s lastPos=%s fb=%s locked=%s pos=(%d,%d)",
+        "mode=%s anchor=%s phase=%s shown=%s/%s alpha=%.2f strata=%s pet=%s plate=%s forbidden=%s lastPos=%s fb=%s locked=%s pos=(%d,%d) extra=%s sec=%d",
         tostring(displayMode),
         tostring(anchoredMode),
         tostring(transitionPhase),
@@ -1513,11 +1254,13 @@ function PS.GetBeaconDebugSummary()
         tostring(fb),
         tostring(locked),
         fx,
-        fy
+        fy,
+        tostring(extraMode),
+        secCount
     )
 end
 
-function PS.RefreshBeacon(forceLayout)
+local function RefreshPrimaryBeacon(forceLayout)
     if not PS.isSupportedClass or not PS.db then
         PS.HideBeacon()
         return
@@ -1533,7 +1276,7 @@ function PS.RefreshBeacon(forceLayout)
     local db = PS.db
     local plate = PS.FindPetNamePlate()
     PS.petPlate = plate
-    local hasLivePlate = IsLivePlateVisible(plate)
+    local hasLivePlate = PS.IsLivePlateVisible(plate)
 
     if hasLivePlate then
         if db.hidePetNameplate then
@@ -1686,4 +1429,11 @@ function PS.RefreshBeacon(forceLayout)
     end
     StartFadeIn(0)
     PS.SyncFallbackMover()
+end
+
+function PS.RefreshBeacon(forceLayout)
+    RefreshPrimaryBeacon(forceLayout)
+    if PS.RefreshSecondaryBeacons then
+        PS.RefreshSecondaryBeacons(forceLayout)
+    end
 end

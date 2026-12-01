@@ -14,7 +14,8 @@ local function StopTicker()
 end
 
 local function SyncTickerState()
-    if PS.isSupportedClass and PS.db and PS.db.enabled and PS.HasActivePet() then
+    local hasWork = PS.HasActivePet() or (PS.HasActiveSecondaryPets and PS.HasActiveSecondaryPets())
+    if PS.isSupportedClass and PS.db and PS.db.enabled and hasWork then
         if not pollTicker then
             pollTicker = C_Timer.NewTicker(TICK_INTERVAL, function()
                 PS.SyncMountedPetState()
@@ -95,6 +96,8 @@ local function RegisterPetEvents()
     eventFrame:RegisterEvent("UNIT_FLAGS")
     eventFrame:RegisterEvent("UNIT_AURA")
     eventFrame:RegisterEvent("UNIT_TARGET")
+    RegisterOptionalEvent("UNIT_PORTRAIT_UPDATE")
+    RegisterOptionalEvent("UNIT_MODEL_CHANGED")
     eventFrame:RegisterEvent("PET_BAR_UPDATE")
     eventFrame:RegisterEvent("PET_UI_UPDATE")
     RegisterOptionalEvent("PET_ATTACK_START")
@@ -150,8 +153,16 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS"
         or event == "UNIT_AURA" or event == "UNIT_TARGET" then
-        if PS.IsSafeValue(arg1) and arg1 == "pet" then
-            SchedulePetRefresh(false)
+        if PS.IsSafeValue(arg1) then
+            if arg1 == "pet" then
+                SchedulePetRefresh(false)
+            elseif PS.IsTrackedSecondaryUnit and PS.IsTrackedSecondaryUnit(arg1) then
+                PS.RefreshSecondaryUnit(arg1)
+            end
+        end
+    elseif event == "UNIT_PORTRAIT_UPDATE" or event == "UNIT_MODEL_CHANGED" then
+        if PS.IsSafeValue(arg1) and PS.IsTrackedSecondaryUnit and PS.IsTrackedSecondaryUnit(arg1) then
+            PS.RefreshSecondaryPortrait(arg1)
         end
     elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE"
         or event == "PET_ATTACK_START" or event == "PET_ATTACK_STOP" then
@@ -159,7 +170,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if PS.IsSafeValue(arg1) and arg1 then
             local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
-            if ok and ((PS.IsSafeValue(isPet) and isPet) or not PS.IsSafeValue(isPet)) then
+            local isPrimaryMatch = ok and ((PS.IsSafeValue(isPet) and isPet) or not PS.IsSafeValue(isPet))
+            if isPrimaryMatch then
                 if PS.IsSafeValue(isPet) and isPet then
                     PS.petPlateUnit = arg1
                 end
@@ -172,6 +184,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                 if PS.RefreshStatusNote then
                     PS.RefreshStatusNote()
                 end
+            elseif PS.IsOwnedSecondaryPetUnit and PS.IsOwnedSecondaryPetUnit(arg1) then
+                if PS.OnSecondaryNamePlateAdded then
+                    PS.OnSecondaryNamePlateAdded(arg1)
+                end
+                SyncTickerState()
+                -- Catch addon child frames attached after PetSigil on the same event
+                C_Timer.After(0, function()
+                    if PS.RefreshSecondaryBeacons then
+                        PS.RefreshSecondaryBeacons(false)
+                    end
+                    SyncTickerState()
+                end)
             end
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
@@ -190,10 +214,15 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                 end
                 PS.RestorePetNamePlate()
                 SchedulePetRefresh(false)
+            elseif PS.OnSecondaryNamePlateRemoved then
+                PS.OnSecondaryNamePlateRemoved(arg1)
+                SyncTickerState()
             end
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
-        if PS.db and PS.db.enabled and PS.db.hidePetNameplate and PS.HasActivePet() then
+        local hasPrimaryHide = PS.db and PS.db.hidePetNameplate and PS.HasActivePet()
+        local hasSecondary = PS.HasActiveSecondaryPets and PS.HasActiveSecondaryPets()
+        if PS.db and PS.db.enabled and (hasPrimaryHide or hasSecondary) then
             PS.RefreshBeacon(false)
             -- EllesmereUINameplates runs a C_Timer.After(0) name-only overlay pass on target change
             C_Timer.After(0, function()
@@ -207,6 +236,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             PS.ClearWorldPositionHistory()
             if PS.ResetBeaconTransitionTracking then
                 PS.ResetBeaconTransitionTracking()
+            end
+            if PS.ClearSecondaryBeacons then
+                PS.ClearSecondaryBeacons()
             end
         end
         SchedulePetRefresh(true)
