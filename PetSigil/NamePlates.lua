@@ -9,6 +9,125 @@ local hookedPlates = setmetatable({}, { __mode = "k" })
 local hookedChildren = setmetatable({}, { __mode = "k" })
 local driverHooksInstalled = false
 local alphaGuard = false
+local verifiedOwnedGUIDs = {}
+local verifiedOwnedCount = 0
+local cachedPlayerName = nil
+local cachedOwnerTitles = nil
+local cachedTotemTitle = nil
+local lastOwnerAPIState = "untested"
+
+function PS.ClearOwnershipCache()
+    verifiedOwnedGUIDs = {}
+    verifiedOwnedCount = 0
+end
+
+function PS.GetOwnershipAPIStatus()
+    if not UnitIsOwnerOrControllerOfUnit then
+        return "nil"
+    end
+    return lastOwnerAPIState
+end
+
+local function EnsureOwnerTitleTable()
+    local playerName = UnitName and UnitName("player") or nil
+    if not PS.IsSafeValue(playerName) or type(playerName) ~= "string" or playerName == "" then
+        return nil, nil
+    end
+    if cachedPlayerName == playerName and cachedOwnerTitles then
+        return cachedOwnerTitles, cachedTotemTitle
+    end
+
+    local titles = {}
+    local templates = {
+        UNITNAME_TITLE_PET,
+        UNITNAME_TITLE_GUARDIAN,
+        UNITNAME_TITLE_MINION,
+        UNITNAME_TITLE_CREATION,
+    }
+    for i = 1, #templates do
+        local fmt = templates[i]
+        if type(fmt) == "string" and fmt ~= "" then
+            local ok, formatted = pcall(string.format, fmt, playerName)
+            if ok and formatted and formatted ~= "" then
+                titles[formatted] = true
+            end
+        end
+    end
+
+    local totemTitle = nil
+    if type(UNITNAME_TITLE_TOTEM) == "string" and UNITNAME_TITLE_TOTEM ~= "" then
+        local ok, formatted = pcall(string.format, UNITNAME_TITLE_TOTEM, playerName)
+        if ok and formatted and formatted ~= "" then
+            totemTitle = formatted
+        end
+    end
+
+    cachedPlayerName = playerName
+    cachedOwnerTitles = titles
+    cachedTotemTitle = totemTitle
+    return titles, totemTitle
+end
+
+local function GetTooltipOwnership(unit)
+    if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then
+        return nil
+    end
+    local titles, totemTitle = EnsureOwnerTitleTable()
+    if not titles then
+        return nil
+    end
+    local ok, data = pcall(C_TooltipInfo.GetUnit, unit)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then
+        return nil
+    end
+    local maxLine = math.min(3, #data.lines)
+    local sawSafeLine = false
+    for i = 2, maxLine do
+        local line = data.lines[i]
+        local text = line and line.leftText
+        if PS.IsSafeValue(text) and type(text) == "string" and text ~= "" then
+            sawSafeLine = true
+            if totemTitle and text == totemTitle then
+                return "TOTEM"
+            end
+            if titles[text] then
+                return "OWNED"
+            end
+        end
+    end
+    if sawSafeLine then
+        return "OTHER"
+    end
+    return nil
+end
+
+local function RememberVerifiedGUID(unit)
+    if not UnitGUID then
+        return
+    end
+    local ok, guid = pcall(UnitGUID, unit)
+    if ok and PS.IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
+        if not verifiedOwnedGUIDs[guid] then
+            if verifiedOwnedCount >= 100 then
+                verifiedOwnedGUIDs = {}
+                verifiedOwnedCount = 0
+            end
+            verifiedOwnedGUIDs[guid] = true
+            verifiedOwnedCount = verifiedOwnedCount + 1
+        end
+    end
+end
+
+local function IsVerifiedGUID(unit)
+    if not UnitGUID or verifiedOwnedCount == 0 then
+        return false
+    end
+    local ok, guid = pcall(UnitGUID, unit)
+    if ok and PS.IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
+        return verifiedOwnedGUIDs[guid] == true
+    end
+    return false
+end
 
 function PS.RegisterProtectedFrame(frame)
     if frame then
@@ -331,9 +450,19 @@ function PS.IsOwnedSecondaryPetUnit(unit)
         return false
     end
 
+    if unit == PS.petPlateUnit then
+        return false
+    end
+
     local okPet, isPrimaryPet = pcall(UnitIsUnit, unit, "pet")
     if okPet and PS.IsSafeValue(isPrimaryPet) and isPrimaryPet then
         return false
+    end
+    if PS.petPlate and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+        local unitPlate = C_NamePlate.GetNamePlateForUnit(unit)
+        if unitPlate and unitPlate == PS.petPlate then
+            return false
+        end
     end
 
     if UnitIsPlayer then
@@ -389,23 +518,30 @@ function PS.IsOwnedSecondaryPetUnit(unit)
     if UnitIsOwnerOrControllerOfUnit then
         local okOwned, owned = pcall(UnitIsOwnerOrControllerOfUnit, "player", unit)
         if okOwned and PS.IsSafeValue(owned) then
-            return owned == true
+            lastOwnerAPIState = "ok"
+            if owned ~= true then
+                return false
+            end
+            if GetTooltipOwnership(unit) == "TOTEM" then
+                return false
+            end
+            RememberVerifiedGUID(unit)
+            return true
         end
+        lastOwnerAPIState = okOwned and "secret" or "err"
+    else
+        lastOwnerAPIState = "nil"
     end
 
-    -- Fallback when UnitIsOwnerOrControllerOfUnit is unavailable or secret
-    if UnitPlayerControlled then
-        local okCtrl, controlled = pcall(UnitPlayerControlled, unit)
-        if okCtrl and PS.IsSafeValue(controlled) and controlled then
-            if UnitIsFriend then
-                local okFriend, isFriend = pcall(UnitIsFriend, "player", unit)
-                if okFriend and PS.IsSafeValue(isFriend) and isFriend then
-                    return true
-                end
-            else
-                return true
-            end
-        end
+    -- Strict fail-closed fallback when UnitIsOwnerOrControllerOfUnit is unavailable or secret:
+    -- only accept units whose GUID was previously verified or whose tooltip explicitly names this player
+    if IsVerifiedGUID(unit) then
+        return true
+    end
+
+    if GetTooltipOwnership(unit) == "OWNED" then
+        RememberVerifiedGUID(unit)
+        return true
     end
 
     return false
@@ -427,9 +563,9 @@ function PS.GetLiveOwnedSecondaryPlates()
 
     for i = 1, #plates do
         local plate = plates[i]
-        if PS.IsLivePlateVisible(plate) then
+        if plate ~= PS.petPlate and PS.IsLivePlateVisible(plate) then
             local unit = PS.GetUnitForPlate(plate)
-            if unit and PS.IsOwnedSecondaryPetUnit(unit) then
+            if unit and unit ~= PS.petPlateUnit and PS.IsOwnedSecondaryPetUnit(unit) then
                 live[unit] = plate
             end
         end

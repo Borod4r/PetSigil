@@ -1238,8 +1238,9 @@ function PS.GetBeaconDebugSummary()
     local fy = PS.db and PS.db.fallbackY or 0
     local extraMode = (PS.db and PS.db.extraPetsMode) or PS.DEFAULTS.extraPetsMode
     local secCount = PS.GetSecondaryDebugCount and PS.GetSecondaryDebugCount() or 0
+    local ownerAPI = PS.GetOwnershipAPIStatus and PS.GetOwnershipAPIStatus() or "unknown"
     return string.format(
-        "mode=%s anchor=%s phase=%s shown=%s/%s alpha=%.2f strata=%s pet=%s plate=%s forbidden=%s lastPos=%s fb=%s locked=%s pos=(%d,%d) extra=%s sec=%d",
+        "mode=%s anchor=%s phase=%s shown=%s/%s alpha=%.2f strata=%s pet=%s plate=%s forbidden=%s lastPos=%s fb=%s locked=%s pos=(%d,%d) extra=%s sec=%d ownerAPI=%s",
         tostring(displayMode),
         tostring(anchoredMode),
         tostring(transitionPhase),
@@ -1256,7 +1257,8 @@ function PS.GetBeaconDebugSummary()
         fx,
         fy,
         tostring(extraMode),
-        secCount
+        secCount,
+        tostring(ownerAPI)
     )
 end
 

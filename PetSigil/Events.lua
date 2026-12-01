@@ -240,6 +240,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             if PS.ClearSecondaryBeacons then
                 PS.ClearSecondaryBeacons()
             end
+            if PS.ClearOwnershipCache then
+                PS.ClearOwnershipCache()
+            end
         end
         SchedulePetRefresh(true)
         C_Timer.After(0.10, function()
