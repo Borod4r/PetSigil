@@ -2,7 +2,7 @@
 ## Title: PetSigil
 ## Notes: Standalone circular world-space tracking beacon above your active Warlock or Hunter pet.
 ## Author: Borod4r
-## Version: 1.1.0
+## Version: 1.2.0
 ## IconTexture: Interface\AddOns\PetSigil\Textures\Icon.tga
 ## SavedVariables: PetSigilDB, PetBeaconDB
 
