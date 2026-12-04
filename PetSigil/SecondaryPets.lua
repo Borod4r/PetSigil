@@ -223,6 +223,9 @@ end
 function PS.ClearSecondaryBeacons()
     ReleaseAllEntries()
     PS.RestoreNamePlatesByTag("secondary")
+    if PS.SyncSecondaryUnitEvents then
+        PS.SyncSecondaryUnitEvents()
+    end
 end
 
 function PS.RefreshSecondaryBeacons(forceLayout)
@@ -243,6 +246,9 @@ function PS.RefreshSecondaryBeacons(forceLayout)
 
     if mode == PS.EXTRA_PETS_HIDE then
         ReleaseAllEntries()
+        if PS.SyncSecondaryUnitEvents then
+            PS.SyncSecondaryUnitEvents()
+        end
         for _, plate in pairs(livePlates) do
             keepPlates[plate] = true
             PS.SuppressNamePlate(plate, "secondary")
@@ -305,6 +311,9 @@ function PS.RefreshSecondaryBeacons(forceLayout)
     else
         PS.RestoreNamePlatesByTag("secondary")
     end
+    if PS.SyncSecondaryUnitEvents then
+        PS.SyncSecondaryUnitEvents()
+    end
 end
 
 function PS.RefreshSecondaryUnit(unit)
@@ -364,6 +373,9 @@ function PS.OnSecondaryNamePlateRemoved(unit)
         if oldPlate then
             PS.RestoreNamePlate(oldPlate)
         end
+        if PS.SyncSecondaryUnitEvents then
+            PS.SyncSecondaryUnitEvents()
+        end
         return
     end
     if PS.db and PS.db.enabled and GetExtraPetsMode() == PS.EXTRA_PETS_HIDE then
@@ -378,6 +390,10 @@ end
 function PS.GetTrackedSecondaryPlate(unit)
     local entry = unit and activeEntries[unit]
     return entry and entry.plate or nil
+end
+
+function PS.HasTrackedSecondaryBeacons()
+    return next(activeEntries) ~= nil
 end
 
 function PS.HasActiveSecondaryPets()
