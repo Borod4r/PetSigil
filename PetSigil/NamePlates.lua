@@ -10,16 +10,17 @@ local hookedPlates = setmetatable({}, { __mode = "k" })
 local hookedChildren = setmetatable({}, { __mode = "k" })
 local driverHooksInstalled = false
 local alphaGuard = false
-local verifiedOwnedGUIDs = {}
-local verifiedOwnedCount = 0
+local MAX_OWNERSHIP_CACHE_ENTRIES = 200
+local guidOwnershipCache = {} -- guid -> true | false
+local guidOwnershipCount = 0
 local cachedPlayerName = nil
 local cachedOwnerTitles = nil
 local cachedTotemTitle = nil
 local lastOwnerAPIState = "untested"
 
 function PS.ClearOwnershipCache()
-    verifiedOwnedGUIDs = {}
-    verifiedOwnedCount = 0
+    guidOwnershipCache = {}
+    guidOwnershipCount = 0
 end
 
 function PS.GetOwnershipAPIStatus()
@@ -102,32 +103,29 @@ local function GetTooltipOwnership(unit)
     return nil
 end
 
-local function RememberVerifiedGUID(unit)
+local function GetSafeUnitGUID(unit)
     if not UnitGUID then
-        return
+        return nil
     end
     local ok, guid = pcall(UnitGUID, unit)
     if ok and PS.IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
-        if not verifiedOwnedGUIDs[guid] then
-            if verifiedOwnedCount >= 100 then
-                verifiedOwnedGUIDs = {}
-                verifiedOwnedCount = 0
-            end
-            verifiedOwnedGUIDs[guid] = true
-            verifiedOwnedCount = verifiedOwnedCount + 1
-        end
+        return guid
     end
+    return nil
 end
 
-local function IsVerifiedGUID(unit)
-    if not UnitGUID or verifiedOwnedCount == 0 then
-        return false
+local function SetCachedGUIDOwnership(guid, isOwned)
+    if not guid then
+        return
     end
-    local ok, guid = pcall(UnitGUID, unit)
-    if ok and PS.IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
-        return verifiedOwnedGUIDs[guid] == true
+    if guidOwnershipCache[guid] == nil then
+        if guidOwnershipCount >= MAX_OWNERSHIP_CACHE_ENTRIES then
+            guidOwnershipCache = {}
+            guidOwnershipCount = 0
+        end
+        guidOwnershipCount = guidOwnershipCount + 1
     end
-    return false
+    guidOwnershipCache[guid] = isOwned
 end
 
 function PS.RegisterProtectedFrame(frame)
@@ -588,18 +586,28 @@ function PS.IsOwnedSecondaryPetUnit(unit, unitPlate)
         end
     end
 
+    local guid = GetSafeUnitGUID(unit)
+    if guid then
+        local cached = guidOwnershipCache[guid]
+        if cached ~= nil then
+            return cached
+        end
+    end
+
     -- Primary ownership check (covers Animal Companion, Hawk, Dire Beast, Pack Leader, Wild Imps, Dreadstalkers, etc.)
     if UnitIsOwnerOrControllerOfUnit then
         local okOwned, owned = pcall(UnitIsOwnerOrControllerOfUnit, "player", unit)
         if okOwned and PS.IsSafeValue(owned) then
             lastOwnerAPIState = "ok"
             if owned ~= true then
+                SetCachedGUIDOwnership(guid, false)
                 return false
             end
             if GetTooltipOwnership(unit) == "TOTEM" then
+                SetCachedGUIDOwnership(guid, false)
                 return false
             end
-            RememberVerifiedGUID(unit)
+            SetCachedGUIDOwnership(guid, true)
             return true
         end
         lastOwnerAPIState = okOwned and "secret" or "err"
@@ -609,13 +617,14 @@ function PS.IsOwnedSecondaryPetUnit(unit, unitPlate)
 
     -- Strict fail-closed fallback when UnitIsOwnerOrControllerOfUnit is unavailable or secret:
     -- only accept units whose GUID was previously verified or whose tooltip explicitly names this player
-    if IsVerifiedGUID(unit) then
+    local tip = GetTooltipOwnership(unit)
+    if tip == "OWNED" then
+        SetCachedGUIDOwnership(guid, true)
         return true
     end
-
-    if GetTooltipOwnership(unit) == "OWNED" then
-        RememberVerifiedGUID(unit)
-        return true
+    if tip == "TOTEM" or tip == "OTHER" then
+        SetCachedGUIDOwnership(guid, false)
+        return false
     end
 
     return false
@@ -665,11 +674,18 @@ function PS.InstallNamePlateDriverHooks()
                 addedPlate = C_NamePlate.GetNamePlateForUnit(unit)
             end
 
+            local wasSuppressed = (addedPlate ~= nil and suppressedPlates[addedPlate] ~= nil)
+            if not PS.db.enabled and not wasSuppressed then
+                return
+            end
+
             local isOwnPet = PS.IsPrimaryPetNamePlateUnit(unit, addedPlate)
-            local isOwnSecondary = (not isOwnPet) and PS.IsOwnedSecondaryPetUnit(unit, addedPlate)
+            local wantSecondary = (PS.ShouldSuppressSecondaryPlates and PS.ShouldSuppressSecondaryPlates()) or false
+            local isOwnSecondary = (not isOwnPet) and (wantSecondary or wasSuppressed)
+                and PS.IsOwnedSecondaryPetUnit(unit, addedPlate)
 
             -- If Blizzard recycled a previously suppressed plate for an unrelated unit, restore immediately
-            if addedPlate and suppressedPlates[addedPlate] and not isOwnPet and not isOwnSecondary then
+            if wasSuppressed and not isOwnPet and not isOwnSecondary then
                 PS.RestoreNamePlate(addedPlate)
             end
 
@@ -679,7 +695,7 @@ function PS.InstallNamePlateDriverHooks()
                 if plate then
                     PS.SuppressPetNamePlate(plate)
                 end
-            elseif isOwnSecondary and PS.ShouldSuppressSecondaryPlates and PS.ShouldSuppressSecondaryPlates() then
+            elseif isOwnSecondary and wantSecondary then
                 if addedPlate and PS.IsFrameAccessible(addedPlate) then
                     PS.SuppressNamePlate(addedPlate, "secondary")
                 end

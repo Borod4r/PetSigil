@@ -1446,6 +1446,8 @@ local function RefreshPrimaryBeacon(forceLayout)
     PS.SyncFallbackMover()
 end
 
+PS.RefreshPrimaryBeacon = RefreshPrimaryBeacon
+
 function PS.RefreshBeacon(forceLayout)
     RefreshPrimaryBeacon(forceLayout)
     if PS.RefreshSecondaryBeacons then

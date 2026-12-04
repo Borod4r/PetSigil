@@ -41,6 +41,15 @@ local function SchedulePetRefresh(forceLayout)
     end
 end
 
+local function SchedulePrimaryPetRefresh(forceLayout)
+    PS.SyncMountedPetState()
+    PS.RefreshPrimaryBeacon(forceLayout)
+    SyncTickerState()
+    if PS.previewEnabled then
+        PS.RefreshPreview()
+    end
+end
+
 local function RegisterSlashCommands()
     SLASH_PETSIGIL1 = "/psi"
     SLASH_PETSIGIL2 = "/petsigil"
@@ -155,7 +164,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         or event == "UNIT_AURA" or event == "UNIT_TARGET" then
         if PS.IsSafeValue(arg1) then
             if arg1 == "pet" then
-                SchedulePetRefresh(false)
+                SchedulePrimaryPetRefresh(false)
             elseif PS.IsTrackedSecondaryUnit and PS.IsTrackedSecondaryUnit(arg1) then
                 PS.RefreshSecondaryUnit(arg1)
             end
@@ -166,21 +175,23 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE"
         or event == "PET_ATTACK_START" or event == "PET_ATTACK_STOP" then
-        SchedulePetRefresh(false)
+        SchedulePrimaryPetRefresh(false)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if PS.IsSafeValue(arg1) and arg1 then
             if PS.IsPrimaryPetNamePlateUnit(arg1) then
                 PS.petPlateUnit = arg1
-                SchedulePetRefresh(true)
+                SchedulePrimaryPetRefresh(true)
                 -- Catch addon child frames (e.g. EllesmereUINameplates FriendlyFrame / overlay)
                 -- attached by handlers that run after PetSigil on the same event
                 C_Timer.After(0, function()
-                    PS.RefreshBeacon(false)
+                    PS.RefreshPrimaryBeacon(false)
                 end)
                 if PS.RefreshStatusNote then
                     PS.RefreshStatusNote()
                 end
-            elseif PS.IsOwnedSecondaryPetUnit and PS.IsOwnedSecondaryPetUnit(arg1) then
+            elseif PS.db and PS.db.enabled
+                and ((PS.db.extraPetsMode or PS.DEFAULTS.extraPetsMode) ~= PS.EXTRA_PETS_IGNORE)
+                and PS.IsOwnedSecondaryPetUnit and PS.IsOwnedSecondaryPetUnit(arg1) then
                 if PS.OnSecondaryNamePlateAdded then
                     PS.OnSecondaryNamePlateAdded(arg1)
                 end
@@ -203,7 +214,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
                     PS.petPlateUnit = nil
                 end
                 PS.RestorePetNamePlate()
-                SchedulePetRefresh(false)
+                SchedulePrimaryPetRefresh(false)
             elseif PS.OnSecondaryNamePlateRemoved then
                 PS.OnSecondaryNamePlateRemoved(arg1)
                 SyncTickerState()
@@ -213,16 +224,24 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         local hasPrimaryHide = PS.db and PS.db.hidePetNameplate and PS.HasActivePet()
         local hasSecondary = PS.HasActiveSecondaryPets and PS.HasActiveSecondaryPets()
         if PS.db and PS.db.enabled and (hasPrimaryHide or hasSecondary) then
-            PS.RefreshBeacon(false)
+            local function RefreshTargetChange()
+                if hasPrimaryHide and hasSecondary then
+                    PS.RefreshBeacon(false)
+                elseif hasPrimaryHide then
+                    PS.RefreshPrimaryBeacon(false)
+                elseif PS.RefreshSecondaryBeacons then
+                    PS.RefreshSecondaryBeacons(false)
+                end
+            end
+            RefreshTargetChange()
             -- EllesmereUINameplates runs a C_Timer.After(0) name-only overlay pass on target change
-            C_Timer.After(0, function()
-                PS.RefreshBeacon(false)
-            end)
+            C_Timer.After(0, RefreshTargetChange)
         end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+        local isEnteringWorld = (event == "PLAYER_ENTERING_WORLD")
         PS.petPlateUnit = nil
         PS.petIdleSince = nil
-        if event == "PLAYER_ENTERING_WORLD" then
+        if isEnteringWorld then
             PS.ClearWorldPositionHistory()
             if PS.ResetBeaconTransitionTracking then
                 PS.ResetBeaconTransitionTracking()
@@ -233,18 +252,24 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             if PS.ClearOwnershipCache then
                 PS.ClearOwnershipCache()
             end
-        end
-        SchedulePetRefresh(true)
-        C_Timer.After(0.10, function()
             SchedulePetRefresh(true)
+        else
+            SchedulePrimaryPetRefresh(true)
+        end
+        C_Timer.After(0.10, function()
+            if isEnteringWorld then
+                SchedulePetRefresh(true)
+            else
+                SchedulePrimaryPetRefresh(true)
+            end
             PS.SyncFallbackMover()
             if PS.RefreshStatusNote then
                 PS.RefreshStatusNote()
             end
         end)
-        if event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+        if not isEnteringWorld then
             C_Timer.After((PS.DISMOUNT_SETTLE_SECONDS or 0.25) + 0.05, function()
-                SchedulePetRefresh(false)
+                SchedulePrimaryPetRefresh(false)
             end)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
