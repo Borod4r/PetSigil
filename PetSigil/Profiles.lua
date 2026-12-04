@@ -539,6 +539,9 @@ function PS.ClearNormalColorOverride()
     if PS.RefreshBeacon then
         PS.RefreshBeacon(false)
     end
+    if PS.SyncFallbackMover then
+        PS.SyncFallbackMover()
+    end
     if PS.RefreshColorSwatches then
         PS.RefreshColorSwatches()
     end
@@ -555,6 +558,9 @@ function PS.ResetColors()
     PS.db.badgeColors = SanitizeBadgeColors(nil)
     if PS.RefreshBeacon then
         PS.RefreshBeacon(false)
+    end
+    if PS.SyncFallbackMover then
+        PS.SyncFallbackMover()
     end
     if PS.RefreshColorSwatches then
         PS.RefreshColorSwatches()
@@ -595,6 +601,9 @@ function PS.SetColor(group, key, r, g, b)
 
     if PS.RefreshBeacon then
         PS.RefreshBeacon(false)
+    end
+    if PS.SyncFallbackMover then
+        PS.SyncFallbackMover()
     end
     if PS.RefreshColorSwatches then
         PS.RefreshColorSwatches()

@@ -260,6 +260,8 @@ local NON_OFFENSIVE_PET_SPELL_IDS = {
 local petAbilityNameToDemon = {}
 local petAbilityIDToDemon = {}
 local signatureSpellsBuilt = false
+local signatureSpellsRetryCount = 0
+local signatureSpellsNextRetry = 0
 local nonOffensivePetSpellIDs = {}
 local nonOffensivePetSpellNames = {}
 local nonOffensiveSpellsBuilt = false
@@ -361,16 +363,34 @@ local function BuildSignatureSpellLookup()
     if signatureSpellsBuilt then
         return
     end
-    signatureSpellsBuilt = true
 
+    local now = GetTime and GetTime() or 0
+    if signatureSpellsRetryCount > 0 and now < signatureSpellsNextRetry then
+        return
+    end
+
+    local total = 0
+    local resolved = 0
     for demonKey, spellIDs in pairs(PET_SIGNATURE_SPELLS) do
         for i = 1, #spellIDs do
+            total = total + 1
             local spellID = spellIDs[i]
             petAbilityIDToDemon[spellID] = demonKey
             local spellName = GetSpellNameSafe(spellID)
             if spellName and spellName ~= "" then
                 petAbilityNameToDemon[spellName] = demonKey
+                resolved = resolved + 1
             end
+        end
+    end
+
+    if resolved >= total or (resolved > 0 and signatureSpellsRetryCount >= 1) then
+        signatureSpellsBuilt = true
+    else
+        signatureSpellsRetryCount = signatureSpellsRetryCount + 1
+        signatureSpellsNextRetry = now + 2.0
+        if signatureSpellsRetryCount >= 5 then
+            signatureSpellsBuilt = true
         end
     end
 end

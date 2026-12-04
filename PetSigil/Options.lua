@@ -377,8 +377,11 @@ local function EnsureProfilePopups()
         text = "Delete PetSigil profile '%s'?\n\nAny characters using it will switch back to Default.",
         button1 = DELETE or "Delete",
         button2 = CANCEL or "Cancel",
-        OnAccept = function()
-            local ok, err = PS.DeleteProfile(PS.GetActiveProfileName())
+        OnAccept = function(_, targetProfile)
+            local profileToDelete = (type(targetProfile) == "string" and targetProfile ~= "")
+                and targetProfile
+                or PS.GetActiveProfileName()
+            local ok, err = PS.DeleteProfile(profileToDelete)
             if not ok and err then
                 print(PS.PREFIX .. ": " .. err)
             end
@@ -538,7 +541,7 @@ local function CreateProfileBar(parent, menuParent)
             return
         end
         if StaticPopup_Show then
-            StaticPopup_Show("PETSIGIL_DELETE_PROFILE", active)
+            StaticPopup_Show("PETSIGIL_DELETE_PROFILE", active, nil, active)
         end
     end)
 
@@ -1761,6 +1764,11 @@ end
 function PS.OpenOptions()
     if not PS.isSupportedClass then
         print(PS.PREFIX .. ": Active on Warlock and Hunter characters only.")
+        return
+    end
+
+    if InCombatLockdown and InCombatLockdown() then
+        print(PS.PREFIX .. ": Unable to open Options panel during combat (try again out of combat).")
         return
     end
 
