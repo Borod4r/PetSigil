@@ -846,7 +846,8 @@ function PS.CaptureWorldBeaconPosition()
     end
     local ok, cx, cy = pcall(beaconContainer.GetCenter, beaconContainer)
     if ok and PS.IsSafeValue(cx) and PS.IsSafeValue(cy)
-        and type(cx) == "number" and type(cy) == "number" then
+        and type(cx) == "number" and type(cy) == "number"
+        and not (cx == 0 and cy == 0) then
         lastWorldX = cx
         lastWorldY = cy
         hasLastWorldPos = true
@@ -858,11 +859,22 @@ function PS.CaptureWorldBeaconPosition()
         local okP, px, py = pcall(anchoredPlate.GetCenter, anchoredPlate)
         local okH, ph = pcall(anchoredPlate.GetHeight, anchoredPlate)
         if okP and okH and PS.IsSafeValue(px) and PS.IsSafeValue(py) and PS.IsSafeValue(ph)
-            and type(px) == "number" and type(py) == "number" and type(ph) == "number" then
+            and type(px) == "number" and type(py) == "number" and type(ph) == "number"
+            and not (px == 0 and py == 0) then
+            local scaleRatio = 1.0
+            if anchoredPlate.GetEffectiveScale and UIParent and UIParent.GetEffectiveScale then
+                local okPS, plateScale = pcall(anchoredPlate.GetEffectiveScale, anchoredPlate)
+                local okUS, uiScale = pcall(UIParent.GetEffectiveScale, UIParent)
+                if okPS and okUS and PS.IsSafeValue(plateScale) and PS.IsSafeValue(uiScale)
+                    and type(plateScale) == "number" and type(uiScale) == "number"
+                    and plateScale > 0 and uiScale > 0 then
+                    scaleRatio = plateScale / uiScale
+                end
+            end
             local db = PS.db or PS.DEFAULTS
             local halfBeacon = (db.size or PS.DEFAULTS.size) * 0.5
-            lastWorldX = px + (db.offsetX or 0)
-            lastWorldY = py + (ph * 0.5) + (db.offsetY or 0) + halfBeacon
+            lastWorldX = (px * scaleRatio) + (db.offsetX or 0)
+            lastWorldY = ((py + (ph * 0.5)) * scaleRatio) + (db.offsetY or 0) + halfBeacon
             hasLastWorldPos = true
         end
     end
