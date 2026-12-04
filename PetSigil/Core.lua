@@ -229,9 +229,40 @@ local FALLBACK_CC_SPELL_IDS = {
     [33786] = true, -- Cyclone
 }
 
+local NON_OFFENSIVE_PET_SPELL_IDS = {
+    2947,   -- Fire Shield
+    4511,   -- Phase Shift
+    6307,   -- Blood Pact
+    7812,   -- Sacrifice
+    7870,   -- Lesser Invisibility
+    17767,  -- Consume Shadows
+    19478,  -- Tainted Blood
+    19480,  -- Paranoia
+    89808,  -- Singe Magic
+    115276, -- Sear Magic
+    119905, -- Cauterize Master
+    1742,   -- Cower
+    23099,  -- Dash
+    23145,  -- Dive
+    24450,  -- Prowl
+    26064,  -- Shell Shield
+    53271,  -- Master's Call
+    53480,  -- Roar of Sacrifice
+    90355,  -- Ancient Hysteria
+    90361,  -- Spirit Mend
+    126393, -- Eternal Guardian
+    159931, -- Gift of Chi-Ji
+    159953, -- Eternal Guardian (alt)
+    264667, -- Primal Rage
+    264735, -- Survival of the Fittest
+}
+
 local petAbilityNameToDemon = {}
 local petAbilityIDToDemon = {}
 local signatureSpellsBuilt = false
+local nonOffensivePetSpellIDs = {}
+local nonOffensivePetSpellNames = {}
+local nonOffensiveSpellsBuilt = false
 local cachedPhaseShiftName = nil
 
 local cachedLowHealthThreshold = nil
@@ -342,6 +373,33 @@ local function BuildSignatureSpellLookup()
             end
         end
     end
+end
+
+local function BuildNonOffensivePetSpellLookup()
+    if nonOffensiveSpellsBuilt then
+        return
+    end
+    nonOffensiveSpellsBuilt = true
+
+    for i = 1, #NON_OFFENSIVE_PET_SPELL_IDS do
+        local spellID = NON_OFFENSIVE_PET_SPELL_IDS[i]
+        nonOffensivePetSpellIDs[spellID] = true
+        local spellName = GetSpellNameSafe(spellID)
+        if spellName and spellName ~= "" then
+            nonOffensivePetSpellNames[spellName] = true
+        end
+    end
+end
+
+local function IsNonOffensivePetSpell(spellName, spellID)
+    BuildNonOffensivePetSpellLookup()
+    if IsSafeValue(spellID) and spellID and nonOffensivePetSpellIDs[spellID] then
+        return true
+    end
+    if IsSafeValue(spellName) and nonOffensivePetSpellNames[spellName] then
+        return true
+    end
+    return false
 end
 
 local function ClampStep(value, limits, fallback)
@@ -810,33 +868,52 @@ function PS.IsPetOrPlayerInCombat()
     return false
 end
 
-local function IsPetTargetHostile()
-    local hasTarget = UnitExists("pettarget")
-    if not IsSafeValue(hasTarget) or not hasTarget then
-        return false
+local function GetUnitTargetHostility(unit)
+    local targetToken = (unit == "pet") and "pettarget" or (unit .. "target")
+    local okExists, hasTarget = pcall(UnitExists, targetToken)
+    if not okExists or not IsSafeValue(hasTarget) then
+        return "UNKNOWN", false
+    end
+    if not hasTarget then
+        return "NONE", true
     end
 
-    local targetDead = UnitIsDeadOrGhost("pettarget")
-    if IsSafeValue(targetDead) and targetDead then
-        return false
+    local okDead, targetDead = pcall(UnitIsDeadOrGhost, targetToken)
+    if okDead and IsSafeValue(targetDead) and targetDead then
+        return "NONE", true
     end
 
     if UnitCanAttack then
-        local ok, canAttack = pcall(UnitCanAttack, "pet", "pettarget")
-        if ok and IsSafeValue(canAttack) then
-            return canAttack == true
+        local okAtk, canAttack = pcall(UnitCanAttack, unit, targetToken)
+        if okAtk and IsSafeValue(canAttack) then
+            return (canAttack == true) and "HOSTILE" or "FRIENDLY", true
         end
     end
 
     if UnitIsEnemy then
-        local ok, isEnemy = pcall(UnitIsEnemy, "player", "pettarget")
-        if ok and IsSafeValue(isEnemy) then
-            return isEnemy == true
+        local okEnemy, isEnemy = pcall(UnitIsEnemy, "player", targetToken)
+        if okEnemy and IsSafeValue(isEnemy) then
+            return (isEnemy == true) and "HOSTILE" or "FRIENDLY", true
         end
     end
 
-    -- Fallback if hostility flags are secret during combat
-    return PS.IsPetOrPlayerInCombat()
+    return "UNKNOWN_TARGET", false
+end
+
+local function IsUnitCastingOffensiveSpell(unit)
+    if UnitCastingInfo then
+        local ok, spellName, _, _, _, _, _, _, _, spellID = pcall(UnitCastingInfo, unit)
+        if ok and IsSafeValue(spellName) and spellName ~= nil and not IsNonOffensivePetSpell(spellName, spellID) then
+            return true
+        end
+    end
+    if UnitChannelInfo then
+        local ok, spellName, _, _, _, _, _, _, spellID = pcall(UnitChannelInfo, unit)
+        if ok and IsSafeValue(spellName) and spellName ~= nil and not IsNonOffensivePetSpell(spellName, spellID) then
+            return true
+        end
+    end
+    return false
 end
 
 function PS.IsPetAttacking()
@@ -844,7 +921,11 @@ function PS.IsPetAttacking()
         return false
     end
 
-    if IsPetTargetHostile() then
+    local targetHostility = GetUnitTargetHostility("pet")
+    if targetHostility == "HOSTILE" then
+        return true
+    end
+    if targetHostility == "UNKNOWN_TARGET" and PS.IsPetOrPlayerInCombat() then
         return true
     end
 
@@ -866,18 +947,9 @@ function PS.IsPetAttacking()
         end
     end
 
-    if PS.IsPetOrPlayerInCombat() then
-        if UnitCastingInfo then
-            local ok, spellName = pcall(UnitCastingInfo, "pet")
-            if ok and IsSafeValue(spellName) and spellName ~= nil then
-                return true
-            end
-        end
-        if UnitChannelInfo then
-            local ok, spellName = pcall(UnitChannelInfo, "pet")
-            if ok and IsSafeValue(spellName) and spellName ~= nil then
-                return true
-            end
+    if targetHostility ~= "FRIENDLY" and PS.IsPetOrPlayerInCombat() then
+        if IsUnitCastingOffensiveSpell("pet") then
+            return true
         end
     end
 
@@ -894,60 +966,25 @@ function PS.IsUnitAttacking(unit)
         return false
     end
 
-    local targetToken = unit .. "target"
-    local okTarget, hasTarget = pcall(UnitExists, targetToken)
-    if okTarget and IsSafeValue(hasTarget) and hasTarget then
-        local okDead, targetDead = pcall(UnitIsDeadOrGhost, targetToken)
-        if not (okDead and IsSafeValue(targetDead) and targetDead) then
-            local hostilityKnown = false
-            if UnitCanAttack then
-                local okAtk, canAttack = pcall(UnitCanAttack, unit, targetToken)
-                if okAtk and IsSafeValue(canAttack) then
-                    hostilityKnown = true
-                    if canAttack == true then
-                        return true
-                    end
-                end
-            end
-            if not hostilityKnown and UnitIsEnemy then
-                local okEnemy, isEnemy = pcall(UnitIsEnemy, "player", targetToken)
-                if okEnemy and IsSafeValue(isEnemy) then
-                    hostilityKnown = true
-                    if isEnemy == true then
-                        return true
-                    end
-                end
-            end
-            -- Fallback only if hostility flags are secret while unit is in combat
-            if not hostilityKnown and UnitAffectingCombat then
-                local okC, unitCombat = pcall(UnitAffectingCombat, unit)
-                if okC and IsSafeValue(unitCombat) and unitCombat then
-                    return true
-                end
-            end
-        end
-    end
-
-    local inCombat = PS.IsPlayerInCombat()
-    if not inCombat and UnitAffectingCombat then
+    local unitInCombat = false
+    if UnitAffectingCombat then
         local okC, unitCombat = pcall(UnitAffectingCombat, unit)
         if okC and IsSafeValue(unitCombat) and unitCombat then
-            inCombat = true
+            unitInCombat = true
         end
     end
 
-    if inCombat then
-        if UnitCastingInfo then
-            local okCast, spellName = pcall(UnitCastingInfo, unit)
-            if okCast and IsSafeValue(spellName) and spellName ~= nil then
-                return true
-            end
-        end
-        if UnitChannelInfo then
-            local okChan, spellName = pcall(UnitChannelInfo, unit)
-            if okChan and IsSafeValue(spellName) and spellName ~= nil then
-                return true
-            end
+    local targetHostility = GetUnitTargetHostility(unit)
+    if targetHostility == "HOSTILE" then
+        return true
+    end
+    if targetHostility == "UNKNOWN_TARGET" and unitInCombat then
+        return true
+    end
+
+    if targetHostility ~= "FRIENDLY" and (unitInCombat or PS.IsPlayerInCombat()) then
+        if IsUnitCastingOffensiveSpell(unit) then
+            return true
         end
     end
 
@@ -1097,15 +1134,14 @@ end
 local function IsPetEngagedInCombat()
     local observedSafeSignal = false
 
-    local hasTarget = UnitExists("pettarget")
-    if IsSafeValue(hasTarget) then
+    local targetHostility, targetSafe = GetUnitTargetHostility("pet")
+    if targetSafe then
         observedSafeSignal = true
-        if hasTarget then
-            local targetDead = UnitIsDeadOrGhost("pettarget")
-            if not (IsSafeValue(targetDead) and targetDead) then
-                return true, true
-            end
+        if targetHostility == "HOSTILE" then
+            return true, true
         end
+    elseif targetHostility == "UNKNOWN_TARGET" then
+        return true, false
     end
 
     if IsPetAttackActive then
@@ -1132,17 +1168,8 @@ local function IsPetEngagedInCombat()
         end
     end
 
-    if UnitCastingInfo then
-        local ok, spellName = pcall(UnitCastingInfo, "pet")
-        if ok and IsSafeValue(spellName) and spellName ~= nil then
-            return true, true
-        end
-    end
-    if UnitChannelInfo then
-        local ok, spellName = pcall(UnitChannelInfo, "pet")
-        if ok and IsSafeValue(spellName) and spellName ~= nil then
-            return true, true
-        end
+    if targetHostility ~= "FRIENDLY" and IsUnitCastingOffensiveSpell("pet") then
+        return true, true
     end
 
     return false, observedSafeSignal
