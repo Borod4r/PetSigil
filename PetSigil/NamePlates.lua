@@ -5,6 +5,7 @@ local _, PS = ...
 local protectedBeaconFrames = setmetatable({}, { __mode = "k" })
 local suppressedPlates = setmetatable({}, { __mode = "k" }) -- plate -> "primary" | "secondary" | true
 local suppressedChildren = setmetatable({}, { __mode = "k" }) -- child -> ownerPlate
+local savedAlphas = setmetatable({}, { __mode = "k" }) -- frame -> number
 local hookedPlates = setmetatable({}, { __mode = "k" })
 local hookedChildren = setmetatable({}, { __mode = "k" })
 local driverHooksInstalled = false
@@ -167,6 +168,31 @@ local function SetAlphaGuarded(frame, alpha)
     alphaGuard = false
 end
 
+local function ClampAlpha(value)
+    if not PS.IsSafeValue(value) or type(value) ~= "number" then
+        return nil
+    end
+    if value < 0 then
+        return 0
+    elseif value > 1 then
+        return 1
+    end
+    return value
+end
+
+local function RecordSavedAlpha(frame)
+    if savedAlphas[frame] ~= nil or not PS.IsFrameAccessible(frame) or not frame.GetAlpha then
+        return
+    end
+    local ok, curAlpha = pcall(frame.GetAlpha, frame)
+    if ok then
+        local a = ClampAlpha(curAlpha)
+        if a ~= nil then
+            savedAlphas[frame] = a
+        end
+    end
+end
+
 local function ShouldRestoreChildAlpha(child, oldPlate)
     if not PS.IsFrameAccessible(child) then
         return false
@@ -188,13 +214,17 @@ local function HookSuppressedChild(child)
     hookedChildren[child] = true
 
     if child.SetAlpha then
-        hooksecurefunc(child, "SetAlpha", function(self)
+        hooksecurefunc(child, "SetAlpha", function(self, alpha)
             if alphaGuard then
                 return
             end
             local ownerPlate = suppressedChildren[self]
             if ownerPlate and suppressedPlates[ownerPlate]
                 and self.GetParent and self:GetParent() == ownerPlate then
+                local a = ClampAlpha(alpha)
+                if a ~= nil then
+                    savedAlphas[self] = a
+                end
                 SetAlphaGuarded(self, 0)
             end
         end)
@@ -221,8 +251,10 @@ local function HookSuppressedChild(child)
             local ownerPlate = suppressedChildren[self]
             if ownerPlate and newParent ~= ownerPlate then
                 suppressedChildren[self] = nil
+                local restoreAlpha = savedAlphas[self]
+                savedAlphas[self] = nil
                 if newParent == UIParent or (newParent and newParent.IsShown and newParent:IsShown()) then
-                    SetAlphaGuarded(self, 1)
+                    SetAlphaGuarded(self, (restoreAlpha ~= nil) and restoreAlpha or 1)
                 end
             end
         end)
@@ -232,6 +264,9 @@ end
 local function SuppressChildFrame(child, ownerPlate)
     if not PS.IsFrameAccessible(child) or protectedBeaconFrames[child] then
         return
+    end
+    if suppressedChildren[child] == nil then
+        RecordSavedAlpha(child)
     end
     suppressedChildren[child] = ownerPlate
     HookSuppressedChild(child)
@@ -245,11 +280,15 @@ local function HookSuppressedPlate(plate)
     hookedPlates[plate] = true
 
     if hooksecurefunc and plate.SetAlpha then
-        hooksecurefunc(plate, "SetAlpha", function(self)
+        hooksecurefunc(plate, "SetAlpha", function(self, alpha)
             if alphaGuard then
                 return
             end
             if suppressedPlates[self] then
+                local a = ClampAlpha(alpha)
+                if a ~= nil then
+                    savedAlphas[self] = a
+                end
                 SetAlphaGuarded(self, 0)
             end
         end)
@@ -272,6 +311,8 @@ function PS.RestoreNamePlate(plate)
         return
     end
     suppressedPlates[plate] = nil
+    local plateAlpha = savedAlphas[plate]
+    savedAlphas[plate] = nil
 
     local childrenToRestore = {}
     for child, ownerPlate in pairs(suppressedChildren) do
@@ -282,13 +323,15 @@ function PS.RestoreNamePlate(plate)
     end
 
     if PS.IsFrameAccessible(plate) then
-        SetAlphaGuarded(plate, 1)
+        SetAlphaGuarded(plate, (plateAlpha and plateAlpha > 0) and plateAlpha or 1)
     end
 
     for i = 1, #childrenToRestore do
         local child = childrenToRestore[i]
+        local childAlpha = savedAlphas[child]
+        savedAlphas[child] = nil
         if ShouldRestoreChildAlpha(child, plate) then
-            SetAlphaGuarded(child, 1)
+            SetAlphaGuarded(child, (childAlpha ~= nil) and childAlpha or 1)
         end
     end
 end
@@ -341,6 +384,9 @@ function PS.SuppressNamePlate(plate, tag)
         return
     end
 
+    if not suppressedPlates[plate] then
+        RecordSavedAlpha(plate)
+    end
     suppressedPlates[plate] = tag or true
     HookSuppressedPlate(plate)
     SetAlphaGuarded(plate, 0)
