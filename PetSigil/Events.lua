@@ -68,7 +68,9 @@ local function SyncTickerState()
     if PS.isSupportedClass and PS.db and PS.db.enabled and hasWork then
         if not pollTicker then
             pollTicker = C_Timer.NewTicker(TICK_INTERVAL, function()
-                PS.SyncMountedPetState()
+                if not PS.HasActivePet() then
+                    PS.SyncMountedPetState()
+                end
                 PS.RefreshBeacon(false)
                 if PS.previewEnabled then
                     PS.RefreshPreview()
@@ -83,7 +85,9 @@ end
 PS.SyncTickerState = SyncTickerState
 
 local function SchedulePetRefresh(forceLayout)
-    PS.SyncMountedPetState()
+    if not PS.HasActivePet() then
+        PS.SyncMountedPetState()
+    end
     PS.RefreshBeacon(forceLayout)
     SyncTickerState()
     if PS.previewEnabled then
@@ -92,7 +96,9 @@ local function SchedulePetRefresh(forceLayout)
 end
 
 local function SchedulePrimaryPetRefresh(forceLayout)
-    PS.SyncMountedPetState()
+    if not PS.HasActivePet() then
+        PS.SyncMountedPetState()
+    end
     PS.RefreshPrimaryBeacon(forceLayout)
     SyncTickerState()
     if PS.previewEnabled then
@@ -191,6 +197,9 @@ local function EnsureUnitEventFrames()
                 if PS.IsSafeValue(arg1) and arg1 == "player" then
                     PS.petPlateUnit = nil
                     PS.petIdleSince = nil
+                    if PS.ClearDemonKeyCache then
+                        PS.ClearDemonKeyCache()
+                    end
                     SchedulePetRefresh(true)
                     C_Timer.After(0.05, function()
                         SchedulePetRefresh(true)
@@ -276,6 +285,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 
     if event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE"
         or event == "PET_ATTACK_START" or event == "PET_ATTACK_STOP" then
+        if (event == "PET_BAR_UPDATE" or event == "PET_UI_UPDATE") and PS.ClearDemonKeyCache then
+            PS.ClearDemonKeyCache()
+        end
         SchedulePrimaryPetRefresh(false)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if PS.IsSafeValue(arg1) and arg1 then
@@ -342,6 +354,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             end
             if PS.ClearOwnershipCache then
                 PS.ClearOwnershipCache()
+            end
+            if PS.ClearDemonKeyCache then
+                PS.ClearDemonKeyCache()
             end
             SchedulePetRefresh(true)
         else

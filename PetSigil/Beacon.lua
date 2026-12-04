@@ -86,6 +86,58 @@ local function SetTextureColorCached(texture, color)
     texture:SetColorTexture(color.r, color.g, color.b, 1.0)
 end
 
+local function SetVertexColorCached(texture, color)
+    if texture._vr == color.r and texture._vg == color.g and texture._vb == color.b then
+        return
+    end
+    texture._vr = color.r
+    texture._vg = color.g
+    texture._vb = color.b
+    texture:SetVertexColor(color.r, color.g, color.b, 1.0)
+end
+
+local pulseDriverFrame = nil
+local pulseDriverRunning = false
+local activePulseControllers = {}
+local activePulseCount = 0
+
+local function OnPulseDriverUpdate(_, elapsed)
+    if not elapsed or elapsed <= 0 then
+        return
+    end
+    for ctrl in pairs(activePulseControllers) do
+        ctrl:Step(elapsed)
+    end
+end
+
+local function RegisterPulseController(ctrl)
+    if not activePulseControllers[ctrl] then
+        activePulseControllers[ctrl] = true
+        activePulseCount = activePulseCount + 1
+    end
+    if not pulseDriverFrame then
+        pulseDriverFrame = CreateFrame("Frame")
+    end
+    if not pulseDriverRunning then
+        pulseDriverRunning = true
+        pulseDriverFrame:SetScript("OnUpdate", OnPulseDriverUpdate)
+    end
+end
+
+local function UnregisterPulseController(ctrl)
+    if activePulseControllers[ctrl] then
+        activePulseControllers[ctrl] = nil
+        activePulseCount = activePulseCount - 1
+        if activePulseCount <= 0 then
+            activePulseCount = 0
+            if pulseDriverFrame and pulseDriverRunning then
+                pulseDriverRunning = false
+                pulseDriverFrame:SetScript("OnUpdate", nil)
+            end
+        end
+    end
+end
+
 -- Drives both the expanding outer circular halo (updating texture + mask layout sizes in lockstep
 -- so MaskTexture never clips a Scale animation) and an optional synchronized additive ring highlight.
 -- Supports continuous looping (urgent alerts) and single one-shot pulses (state/badge transitions).
@@ -145,17 +197,17 @@ local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, 
         end
     end
 
-    local function OnUpdate(_, elapsed)
-        if not ctrl.active then
+    function ctrl:Step(elapsed)
+        if not self.active or not pulseLayer:IsVisible() then
             return
         end
-        local prof = ctrl.profile or fallbackProfile
+        local prof = self.profile or fallbackProfile
         if elapsed and elapsed > 0 then
-            ctrl.phase = ctrl.phase + elapsed
-            if ctrl.loop then
-                ctrl.phase = ctrl.phase % prof.duration
-            elseif ctrl.phase >= prof.duration then
-                ctrl:Stop()
+            self.phase = self.phase + elapsed
+            if self.loop then
+                self.phase = self.phase % prof.duration
+            elseif self.phase >= prof.duration then
+                self:Stop()
                 return
             end
         end
@@ -212,7 +264,7 @@ local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, 
                 ringGlow:Hide()
             end
         end
-        pulseLayer:SetScript("OnUpdate", OnUpdate)
+        RegisterPulseController(self)
     end
 
     function ctrl:PlayOnce(profile)
@@ -231,14 +283,14 @@ local function CreatePulseController(getBaseDiameter, pulseLayer, pulseTexture, 
                 ringGlow:Hide()
             end
         end
-        pulseLayer:SetScript("OnUpdate", OnUpdate)
+        RegisterPulseController(self)
     end
 
     function ctrl:Stop()
         self.active = false
         self.loop = false
         self.phase = 0
-        pulseLayer:SetScript("OnUpdate", nil)
+        UnregisterPulseController(self)
         pulseLayer:SetAlpha(0)
         pulseLayer:Hide()
         if ringGlow then
@@ -486,7 +538,7 @@ function PS.CreateBeaconWidget(parent, strata, frameLevel)
             return
         end
 
-        self.badgeDot:SetColorTexture(color.r, color.g, color.b, 1.0)
+        SetTextureColorCached(self.badgeDot, color)
         if self._badgePulseCtrl:IsOneShot() then
             SetTextureColorCached(self.badgePulse, color)
         end
@@ -498,7 +550,7 @@ function PS.CreateBeaconWidget(parent, strata, frameLevel)
                 self._lastBadgeTexture = iconPath
             end
             local ink = PS.GetBadgeIconColor(color)
-            self.badgeIcon:SetVertexColor(ink.r, ink.g, ink.b, 1.0)
+            SetVertexColorCached(self.badgeIcon, ink)
             self.badgeIcon:Show()
         else
             self.badgeIcon:Hide()
@@ -512,10 +564,18 @@ function PS.CreateBeaconWidget(parent, strata, frameLevel)
             self.icon:SetTexture(texturePath)
             self._lastTexture = texturePath
         end
+        local l, r, t, b
         if texCoords then
-            self.icon:SetTexCoord(texCoords[1], texCoords[2], texCoords[3], texCoords[4])
+            l, r, t, b = texCoords[1], texCoords[2], texCoords[3], texCoords[4]
         else
-            self.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            l, r, t, b = 0.08, 0.92, 0.08, 0.92
+        end
+        if self._tcL ~= l or self._tcR ~= r or self._tcT ~= t or self._tcB ~= b then
+            self.icon:SetTexCoord(l, r, t, b)
+            self._tcL = l
+            self._tcR = r
+            self._tcT = t
+            self._tcB = b
         end
     end
 

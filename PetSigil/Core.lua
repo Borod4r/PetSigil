@@ -266,6 +266,17 @@ local nonOffensivePetSpellIDs = {}
 local nonOffensivePetSpellNames = {}
 local nonOffensiveSpellsBuilt = false
 local cachedPhaseShiftName = nil
+local cachedDemonGUID = nil
+local cachedDemonKey = nil
+local lastEvalTime = nil
+local lastEvalBarAttackActive = false
+local lastEvalBarAttackSafe = false
+
+function PS.ClearDemonKeyCache()
+    cachedDemonGUID = nil
+    cachedDemonKey = nil
+    lastEvalTime = nil
+end
 
 local cachedLowHealthThreshold = nil
 local cachedOverlayCurve = nil
@@ -539,31 +550,53 @@ end
 function PS.DetectActiveDemonKey()
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
+        cachedDemonGUID = nil
+        cachedDemonKey = nil
         return "imp"
     end
 
+    local petGUID = nil
+    if UnitGUID then
+        local okGUID, guid = pcall(UnitGUID, "pet")
+        if okGUID and IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
+            petGUID = guid
+            if petGUID == cachedDemonGUID and cachedDemonKey ~= nil then
+                return cachedDemonKey
+            end
+        end
+    end
+
+    local result = nil
     local family = UnitCreatureFamily("pet")
     if IsSafeValue(family) and type(family) == "string" and family ~= "" then
-        local mapped = FAMILY_TO_DEMON[string.lower(family)]
-        if mapped then
-            return mapped
+        result = FAMILY_TO_DEMON[string.lower(family)]
+    end
+
+    if not result then
+        BuildSignatureSpellLookup()
+
+        local numSlots = NUM_PET_ACTION_SLOTS or 10
+        for i = 1, numSlots do
+            local name, _, isToken, _, _, _, spellID = GetPetActionInfo(i)
+            if IsSafeValue(spellID) and spellID and petAbilityIDToDemon[spellID] then
+                result = petAbilityIDToDemon[spellID]
+                break
+            end
+            if IsSafeValue(name) and IsSafeValue(isToken) and name and not isToken and petAbilityNameToDemon[name] then
+                result = petAbilityNameToDemon[name]
+                break
+            end
         end
     end
 
-    BuildSignatureSpellLookup()
-
-    local numSlots = NUM_PET_ACTION_SLOTS or 10
-    for i = 1, numSlots do
-        local name, _, isToken, _, _, _, spellID = GetPetActionInfo(i)
-        if IsSafeValue(spellID) and spellID and petAbilityIDToDemon[spellID] then
-            return petAbilityIDToDemon[spellID]
-        end
-        if IsSafeValue(name) and IsSafeValue(isToken) and name and not isToken and petAbilityNameToDemon[name] then
-            return petAbilityNameToDemon[name]
-        end
+    if not result then
+        result = "enslaved"
     end
-
-    return "enslaved"
+    if petGUID then
+        cachedDemonGUID = petGUID
+        cachedDemonKey = result
+    end
+    return result
 end
 
 function PS.GetStaticIconInfo(classFile)
@@ -609,60 +642,75 @@ function PS.GetBeaconIconInfo(forPreview)
     return GetSpellTextureSafe(info.spellID, info.fallback), ICON_CROP_DEFAULT
 end
 
-local function GetLivePetStance()
+local function ReadPetActionBarSnapshot()
     local exists = UnitExists("pet")
     if not IsSafeValue(exists) or not exists then
-        return nil, false
+        return nil, false, false, false
     end
     local numSlots = NUM_PET_ACTION_SLOTS or 10
     local foundSafeStanceToken = false
     local hadSecretStance = false
+    local matchedStance = nil
+    local attackActive = false
+    local attackSafe = false
     for i = 1, numSlots do
         local name, _, isToken, isActive = GetPetActionInfo(i)
         if IsSafeValue(isToken) and IsSafeValue(name) and isToken then
-            if name == "PET_MODE_PASSIVE" then
+            if name == "PET_ACTION_ATTACK" then
                 if IsSafeValue(isActive) then
-                    foundSafeStanceToken = true
+                    attackSafe = true
                     if isActive == true or isActive == 1 then
-                        return PS.STANCES.PASSIVE, true
+                        attackActive = true
                     end
-                else
-                    hadSecretStance = true
                 end
-            elseif name == "PET_MODE_DEFENSIVE" or name == "PET_MODE_DEFENSIVEASSIST" then
-                if IsSafeValue(isActive) then
-                    foundSafeStanceToken = true
-                    if isActive == true or isActive == 1 then
-                        return PS.STANCES.DEFENSIVE, true
+            elseif matchedStance == nil then
+                if name == "PET_MODE_PASSIVE" then
+                    if IsSafeValue(isActive) then
+                        foundSafeStanceToken = true
+                        if isActive == true or isActive == 1 then
+                            matchedStance = PS.STANCES.PASSIVE
+                        end
+                    else
+                        hadSecretStance = true
                     end
-                else
-                    hadSecretStance = true
-                end
-            elseif name == "PET_MODE_ASSIST" or name == "PET_MODE_AGGRESSIVE" then
-                if IsSafeValue(isActive) then
-                    foundSafeStanceToken = true
-                    if isActive == true or isActive == 1 then
-                        return PS.STANCES.ASSIST, true
+                elseif name == "PET_MODE_DEFENSIVE" or name == "PET_MODE_DEFENSIVEASSIST" then
+                    if IsSafeValue(isActive) then
+                        foundSafeStanceToken = true
+                        if isActive == true or isActive == 1 then
+                            matchedStance = PS.STANCES.DEFENSIVE
+                        end
+                    else
+                        hadSecretStance = true
                     end
-                else
-                    hadSecretStance = true
+                elseif name == "PET_MODE_ASSIST" or name == "PET_MODE_AGGRESSIVE" then
+                    if IsSafeValue(isActive) then
+                        foundSafeStanceToken = true
+                        if isActive == true or isActive == 1 then
+                            matchedStance = PS.STANCES.ASSIST
+                        end
+                    else
+                        hadSecretStance = true
+                    end
                 end
             end
         end
     end
-    if foundSafeStanceToken and not hadSecretStance then
-        return PS.STANCES.ASSIST, true
+    if matchedStance ~= nil then
+        return matchedStance, true, attackActive, attackSafe
     end
-    return nil, false
+    if foundSafeStanceToken and not hadSecretStance then
+        return PS.STANCES.ASSIST, true, attackActive, attackSafe
+    end
+    return nil, false, attackActive, attackSafe
 end
 
 function PS.IsPetPassive()
-    local stance = GetLivePetStance()
+    local stance = ReadPetActionBarSnapshot()
     return stance == PS.STANCES.PASSIVE
 end
 
 function PS.IsPetDefensive()
-    local stance = GetLivePetStance()
+    local stance = ReadPetActionBarSnapshot()
     return stance == PS.STANCES.DEFENSIVE
 end
 
@@ -682,7 +730,7 @@ function PS.IsPlayerMounted()
     return false
 end
 
-function PS.SyncMountedPetState()
+function PS.SyncMountedPetState(preLiveStance, preFoundToken)
     local isMounted = PS.IsPlayerMounted()
     local now = GetTime and GetTime() or 0
     local remembered = PS.lastUnmountedStance or PS.STANCES.ASSIST
@@ -706,7 +754,12 @@ function PS.SyncMountedPetState()
         return false, remembered
     end
 
-    local liveStance, foundToken = GetLivePetStance()
+    local liveStance, foundToken
+    if preFoundToken ~= nil then
+        liveStance, foundToken = preLiveStance, preFoundToken
+    else
+        liveStance, foundToken = ReadPetActionBarSnapshot()
+    end
 
     -- Hold remembered pre-mount stance briefly after dismounting until the pet bar restores
     if PS.dismountSettleUntil then
@@ -936,7 +989,7 @@ local function IsUnitCastingOffensiveSpell(unit)
     return false
 end
 
-function PS.IsPetAttacking()
+function PS.IsPetAttacking(preBarAttackActive, preBarAttackSafe)
     if not PS.HasActivePet() then
         return false
     end
@@ -956,14 +1009,20 @@ function PS.IsPetAttacking()
         end
     end
 
-    local numSlots = NUM_PET_ACTION_SLOTS or 10
-    for i = 1, numSlots do
-        local name, _, isToken, isActive = GetPetActionInfo(i)
-        if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_ACTION_ATTACK" then
-            if IsSafeValue(isActive) and (isActive == true or isActive == 1) then
-                return true
+    if preBarAttackSafe ~= nil then
+        if preBarAttackActive then
+            return true
+        end
+    else
+        local numSlots = NUM_PET_ACTION_SLOTS or 10
+        for i = 1, numSlots do
+            local name, _, isToken, isActive = GetPetActionInfo(i)
+            if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_ACTION_ATTACK" then
+                if IsSafeValue(isActive) and (isActive == true or isActive == 1) then
+                    return true
+                end
+                break
             end
-            break
         end
     end
 
@@ -1013,7 +1072,12 @@ end
 
 function PS.EvaluatePetState()
     local normalOpacity = ((PS.db and PS.db.opacity) or PS.DEFAULTS.opacity) / 100
-    local isMounted, stance = PS.SyncMountedPetState()
+    local liveStance, foundToken, barAttackActive, barAttackSafe = ReadPetActionBarSnapshot()
+    lastEvalTime = GetTime and GetTime() or nil
+    lastEvalBarAttackActive = barAttackActive
+    lastEvalBarAttackSafe = barAttackSafe
+
+    local isMounted, stance = PS.SyncMountedPetState(liveStance, foundToken)
     local isPassive = (stance == PS.STANCES.PASSIVE)
     local isDefensive = (stance == PS.STANCES.DEFENSIVE)
     local isOutOfRange = PS.IsPetOutOfRange()
@@ -1034,7 +1098,7 @@ function PS.EvaluatePetState()
         baseAlpha = math.min(normalOpacity, PS.OUT_OF_RANGE_ALPHA)
     end
 
-    if PS.IsPetAttacking() then
+    if PS.IsPetAttacking(barAttackActive, barAttackSafe) then
         baseState = PS.STATES.ATTACKING
     elseif isPassive then
         baseState = PS.STATES.PASSIVE
@@ -1174,17 +1238,27 @@ local function IsPetEngagedInCombat()
         end
     end
 
-    local numSlots = NUM_PET_ACTION_SLOTS or 10
-    for i = 1, numSlots do
-        local name, _, isToken, isActive = GetPetActionInfo(i)
-        if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_ACTION_ATTACK" then
-            if IsSafeValue(isActive) then
-                observedSafeSignal = true
-                if isActive == true or isActive == 1 then
-                    return true, true
-                end
+    local now = GetTime and GetTime() or nil
+    if now ~= nil and lastEvalTime == now then
+        if lastEvalBarAttackSafe then
+            observedSafeSignal = true
+            if lastEvalBarAttackActive then
+                return true, true
             end
-            break
+        end
+    else
+        local numSlots = NUM_PET_ACTION_SLOTS or 10
+        for i = 1, numSlots do
+            local name, _, isToken, isActive = GetPetActionInfo(i)
+            if IsSafeValue(isToken) and IsSafeValue(name) and isToken and name == "PET_ACTION_ATTACK" then
+                if IsSafeValue(isActive) then
+                    observedSafeSignal = true
+                    if isActive == true or isActive == 1 then
+                        return true, true
+                    end
+                end
+                break
+            end
         end
     end
 

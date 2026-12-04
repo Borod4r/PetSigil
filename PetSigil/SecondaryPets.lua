@@ -113,6 +113,7 @@ local function ApplySecondaryIcon(entry, db, forcePortrait)
     if db.iconStyle == PS.ICON_STYLE_STATIC then
         if entry.usingPortrait then
             entry.beacon._lastTexture = nil
+            entry.beacon._tcL = nil
             entry.usingPortrait = false
             entry.portraitKey = nil
         end
@@ -130,6 +131,7 @@ local function ApplySecondaryIcon(entry, db, forcePortrait)
         local ok = pcall(SetPortraitTexture, entry.beacon.icon, entry.unit)
         if ok then
             entry.beacon._lastTexture = nil
+            entry.beacon._tcL = nil
             entry.beacon.icon:SetTexCoord(
                 PORTRAIT_TEX_COORDS[1],
                 PORTRAIT_TEX_COORDS[2],

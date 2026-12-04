@@ -377,6 +377,13 @@ function PS.RestoreAllNamePlates()
     end
 end
 
+local function SuppressChildren(plate, ...)
+    for i = 1, select("#", ...) do
+        local child = select(i, ...)
+        SuppressChildFrame(child, plate)
+    end
+end
+
 function PS.SuppressNamePlate(plate, tag)
     if not PS.IsFrameAccessible(plate) then
         return
@@ -395,11 +402,7 @@ function PS.SuppressNamePlate(plate, tag)
     end
 
     if plate.GetChildren then
-        local numChildren = select("#", plate:GetChildren())
-        for i = 1, numChildren do
-            local child = select(i, plate:GetChildren())
-            SuppressChildFrame(child, plate)
-        end
+        SuppressChildren(plate, plate:GetChildren())
     end
 end
 
