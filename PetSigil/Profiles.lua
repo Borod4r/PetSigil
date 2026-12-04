@@ -586,6 +586,10 @@ function PS.SetColor(group, key, r, g, b)
     if cur and cur.r == nr and cur.g == ng and cur.b == nb then
         return
     end
+    if cur == nil and group == "ring" and key == PS.STATES.NORMAL
+        and ColorsNearlyEqual({ r = nr, g = ng, b = nb }, def) then
+        return
+    end
 
     targetMap[key] = { r = nr, g = ng, b = nb }
 

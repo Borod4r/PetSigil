@@ -738,9 +738,10 @@ local function OpenColorPicker(entry)
     end
     local origR, origG, origB = current.r, current.g, current.b
     local wasAutoNormal = (entry.group == "ring" and entry.key == PS.STATES.NORMAL and not PS.IsNormalColorCustom())
+    local isInitializing = true
 
     local function OnColorChanged()
-        if not ColorPickerFrame or not ColorPickerFrame.GetColorRGB then
+        if isInitializing or not ColorPickerFrame or not ColorPickerFrame.GetColorRGB then
             return
         end
         local r, g, b = ColorPickerFrame:GetColorRGB()
@@ -780,6 +781,7 @@ local function OpenColorPicker(entry)
         ColorPickerFrame:Hide()
         ColorPickerFrame:Show()
     end
+    isInitializing = false
 end
 
 local function ApplySwatchCircleMask(frame, texture)
