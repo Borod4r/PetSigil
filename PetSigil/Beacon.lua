@@ -1270,6 +1270,7 @@ local function RefreshPrimaryBeacon(forceLayout)
 
     if not PS.db.enabled or not PS.HasActivePet() then
         PS.petPlate = nil
+        PS.petPlateUnit = nil
         PS.petPlateForbidden = false
         PS.HideBeacon()
         return

@@ -396,6 +396,10 @@ function PS.FindPetNamePlate()
             PS.petPlateForbidden = true
             return nil
         end
+        local plateUnit = PS.GetUnitForPlate(plate)
+        if plateUnit then
+            PS.petPlateUnit = plateUnit
+        end
         return plate
     end
 
@@ -406,6 +410,41 @@ function PS.FindPetNamePlate()
     end
 
     return nil
+end
+
+function PS.IsPrimaryPetNamePlateUnit(unit, unitPlate)
+    if not PS.IsSafeValue(unit) or type(unit) ~= "string" or unit == "" then
+        return false
+    end
+
+    local ok, isPet = pcall(UnitIsUnit, unit, "pet")
+    if ok and PS.IsSafeValue(isPet) then
+        return isPet == true
+    end
+
+    if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+        local plate = unitPlate
+        if not plate then
+            local okPlate, resolvedPlate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+            if okPlate then
+                plate = resolvedPlate
+            end
+        end
+        if plate then
+            local okPet, petPlate = pcall(C_NamePlate.GetNamePlateForUnit, "pet")
+            if okPet and petPlate and rawequal(plate, petPlate) then
+                return true
+            end
+        end
+
+        local okRawUnit, rawPlate = pcall(C_NamePlate.GetNamePlateForUnit, unit, true)
+        local okRawPet, rawPetPlate = pcall(C_NamePlate.GetNamePlateForUnit, "pet", true)
+        if okRawUnit and okRawPet and rawPlate and rawPetPlate and rawequal(rawPlate, rawPetPlate) then
+            return true
+        end
+    end
+
+    return false
 end
 
 function PS.GetUnitForPlate(plate)
@@ -425,7 +464,7 @@ function PS.GetUnitForPlate(plate)
     return nil
 end
 
-function PS.IsOwnedSecondaryPetUnit(unit)
+function PS.IsOwnedSecondaryPetUnit(unit, unitPlate)
     if not PS.IsSafeValue(unit) or type(unit) ~= "string" or unit == "" then
         return false
     end
@@ -450,19 +489,8 @@ function PS.IsOwnedSecondaryPetUnit(unit)
         return false
     end
 
-    if unit == PS.petPlateUnit then
+    if PS.IsPrimaryPetNamePlateUnit(unit, unitPlate) then
         return false
-    end
-
-    local okPet, isPrimaryPet = pcall(UnitIsUnit, unit, "pet")
-    if okPet and PS.IsSafeValue(isPrimaryPet) and isPrimaryPet then
-        return false
-    end
-    if PS.petPlate and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
-        local unitPlate = C_NamePlate.GetNamePlateForUnit(unit)
-        if unitPlate and unitPlate == PS.petPlate then
-            return false
-        end
     end
 
     if UnitIsPlayer then
@@ -565,7 +593,7 @@ function PS.GetLiveOwnedSecondaryPlates()
         local plate = plates[i]
         if plate ~= PS.petPlate and PS.IsLivePlateVisible(plate) then
             local unit = PS.GetUnitForPlate(plate)
-            if unit and unit ~= PS.petPlateUnit and PS.IsOwnedSecondaryPetUnit(unit) then
+            if unit and PS.IsOwnedSecondaryPetUnit(unit, plate) then
                 live[unit] = plate
             end
         end
@@ -586,14 +614,13 @@ function PS.InstallNamePlateDriverHooks()
                 return
             end
 
-            local ok, isPet = pcall(UnitIsUnit, unit, "pet")
-            local isOwnPet = ok and PS.IsSafeValue(isPet) and isPet == true
-            local isOwnSecondary = (not isOwnPet) and PS.IsOwnedSecondaryPetUnit(unit)
-
             local addedPlate = nil
             if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
                 addedPlate = C_NamePlate.GetNamePlateForUnit(unit)
             end
+
+            local isOwnPet = PS.IsPrimaryPetNamePlateUnit(unit, addedPlate)
+            local isOwnSecondary = (not isOwnPet) and PS.IsOwnedSecondaryPetUnit(unit, addedPlate)
 
             -- If Blizzard recycled a previously suppressed plate for an unrelated unit, restore immediately
             if addedPlate and suppressedPlates[addedPlate] and not isOwnPet and not isOwnSecondary then

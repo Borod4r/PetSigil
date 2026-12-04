@@ -169,12 +169,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         SchedulePetRefresh(false)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if PS.IsSafeValue(arg1) and arg1 then
-            local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
-            local isPrimaryMatch = ok and ((PS.IsSafeValue(isPet) and isPet) or not PS.IsSafeValue(isPet))
-            if isPrimaryMatch then
-                if PS.IsSafeValue(isPet) and isPet then
-                    PS.petPlateUnit = arg1
-                end
+            if PS.IsPrimaryPetNamePlateUnit(arg1) then
+                PS.petPlateUnit = arg1
                 SchedulePetRefresh(true)
                 -- Catch addon child frames (e.g. EllesmereUINameplates FriendlyFrame / overlay)
                 -- attached by handlers that run after PetSigil on the same event
@@ -200,13 +196,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if PS.IsSafeValue(arg1) and arg1 then
-            local isTracked = (arg1 == PS.petPlateUnit)
-            if not isTracked then
-                local ok, isPet = pcall(UnitIsUnit, arg1, "pet")
-                if ok and ((PS.IsSafeValue(isPet) and isPet) or not PS.IsSafeValue(isPet)) then
-                    isTracked = true
-                end
-            end
+            local isTracked = (arg1 == PS.petPlateUnit) or PS.IsPrimaryPetNamePlateUnit(arg1)
             if isTracked then
                 PS.CaptureWorldBeaconPosition()
                 if arg1 == PS.petPlateUnit then
