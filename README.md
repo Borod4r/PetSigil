@@ -101,7 +101,7 @@ All changes apply immediately in real time and persist in `PetSigilDB` (account-
 | Setting | Control | Default | Range / Options | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | **Profile** | Dropdown + `New` / `Copy` / `Delete` | `Default` | Any saved profile (`Default` protected) | Selects which profile this character uses, creates a fresh profile, copies the active profile, or deletes custom profiles (reassigning any characters on it back to `Default`). |
-| **Enable PetSigil** | Checkbox | Checked | On / Off | Globally enables or disables PetSigil (unchecking also restores your pet's nameplate and hides the fallback mover). |
+| **Enable PetSigil** | Checkbox | Checked | On / Off | Globally enables or disables PetSigil (unchecking also disables dependent controls, restores your pet's nameplate, and hides the fallback mover). |
 | **Hide Own Pet Nameplate** | Checkbox | Checked | On / Off | Hides your own pet's Blizzard or EllesmereUI nameplate (and secondary pet/guardian nameplates when **Extra Pets & Guardians** is set to `Secondary Beacons`) while PetSigil is enabled so only beacons appear. |
 | **Show CC Badge** | Checkbox | Checked | On / Off | Displays a top-right spiral corner badge (default cyan) when your pet (or a tracked secondary pet/guardian) is crowd-controlled. |
 | **Show Idle in Combat Badge** | Checkbox | Checked | On / Off | Displays a top-right clock corner badge (default yellow) when you are in combat and your pet is idle for `2 seconds` (ignored while Passive, CC'd, mounted, or on a Phase-Shifted Imp). |

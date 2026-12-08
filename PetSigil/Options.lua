@@ -216,6 +216,9 @@ local function CreateCustomSlider(parent, labelText, limits, formatFn, onValueCh
     end)
 
     slider:SetScript("OnMouseWheel", function(self, delta)
+        if not self:IsEnabled() then
+            return
+        end
         local cur = self:GetValue()
         local nextVal = cur + (delta * limits.step)
         if nextVal < limits.min then
@@ -226,9 +229,22 @@ local function CreateCustomSlider(parent, labelText, limits, formatFn, onValueCh
         self:SetValue(nextVal)
     end)
 
+    container.label = label
     container.slider = slider
+    container.thumb = thumb
     container.valueText = valueText
     container.formatFn = formatFn
+
+    function container:SetEnabled(isEnabled)
+        local enabled = isEnabled == true
+        label:SetFontObject(enabled and "GameFontNormal" or "GameFontDisable")
+        valueText:SetFontObject(enabled and "GameFontHighlightSmall" or "GameFontDisableSmall")
+        slider:SetEnabled(enabled)
+        slider:EnableMouseWheel(enabled)
+        slider:SetAlpha(enabled and 1.0 or 0.45)
+        thumb:SetDesaturated(not enabled)
+    end
+
     return container
 end
 
@@ -338,10 +354,16 @@ local function EnsureProfilePopups()
         button2 = CANCEL or "Cancel",
         hasEditBox = true,
         maxLetters = PS.MAX_PROFILE_NAME_LENGTH,
-        OnShow = function(self)
+        OnShow = function(self, sourceProfile)
             local eb = GetPopupEditBox(self)
             if eb then
-                local suggested = (PS.GetActiveProfileName() or PS.DEFAULT_PROFILE_NAME) .. " Copy"
+                local baseName = (type(sourceProfile) == "string" and sourceProfile ~= "")
+                    and sourceProfile
+                    or PS.GetActiveProfileName()
+                    or PS.DEFAULT_PROFILE_NAME
+                local suggested = PS.GetSuggestedCopyProfileName
+                    and PS.GetSuggestedCopyProfileName(baseName)
+                    or (baseName .. " Copy")
                 if #suggested > PS.MAX_PROFILE_NAME_LENGTH then
                     suggested = string.sub(suggested, 1, PS.MAX_PROFILE_NAME_LENGTH)
                 end
@@ -522,8 +544,9 @@ local function CreateProfileBar(parent, menuParent)
     end
     copyBtn:SetScript("OnClick", function()
         CloseDropdownMenu()
+        local active = PS.GetActiveProfileName()
         if StaticPopup_Show then
-            StaticPopup_Show("PETSIGIL_COPY_PROFILE", PS.GetActiveProfileName())
+            StaticPopup_Show("PETSIGIL_COPY_PROFILE", active, nil, active)
         end
     end)
 
@@ -633,6 +656,9 @@ local function CreateCustomDropdown(parent, labelText, options, onSelect, menuPa
     end)
 
     if tooltipTitle and tooltipBody then
+        if button.SetMotionScriptsWhileDisabled then
+            button:SetMotionScriptsWhileDisabled(true)
+        end
         button:SetScript("OnEnter", function(self)
             if not GameTooltip then
                 return
@@ -649,9 +675,24 @@ local function CreateCustomDropdown(parent, labelText, options, onSelect, menuPa
         end)
     end
 
+    container.label = label
     container.button = button
     container.text = text
+    container.arrow = arrow
     container.menu = menu
+
+    function container:SetEnabled(isEnabled)
+        local enabled = isEnabled == true
+        label:SetFontObject(enabled and "GameFontNormal" or "GameFontDisable")
+        text:SetFontObject(enabled and "GameFontHighlightSmall" or "GameFontDisableSmall")
+        button:SetEnabled(enabled)
+        button:SetAlpha(enabled and 1.0 or 0.55)
+        arrow:SetDesaturated(not enabled)
+        if not enabled and menu:IsShown() then
+            menu:Hide()
+        end
+    end
+
     return container
 end
 
@@ -1079,7 +1120,9 @@ local function SyncFallbackControlsUI()
         controls.fallbackResetButton:SetEnabled(active)
     end
     if controls.fallbackHintText then
-        if not active then
+        if not db.enabled then
+            controls.fallbackHintText:SetText("|cff8e8e9cPetSigil is disabled — enable PetSigil above to use the static fallback beacon.|r")
+        elseif not active then
             controls.fallbackHintText:SetText("|cff8e8e9cDisabled — beacon hides whenever your pet's nameplate is unavailable.|r")
         elseif not db.fallbackLocked then
             controls.fallbackHintText:SetText("|cffd8c8ffUnlocked:|r Drag the mover on screen — Right-Click it or run |cffffffff/psi lock|r when done.")
@@ -1089,23 +1132,49 @@ local function SyncFallbackControlsUI()
     end
 end
 
-local function SyncDependentCheckboxLabels(enabled)
-    local fontObj = enabled and "GameFontNormal" or "GameFontDisable"
-    if controls.hidePetNameplateLabel then
-        controls.hidePetNameplateLabel:SetFontObject(fontObj)
+local function SetDependentCheckboxEnabled(check, label, enabled)
+    if check then
+        if check.SetMotionScriptsWhileDisabled then
+            check:SetMotionScriptsWhileDisabled(true)
+        end
+        check:SetEnabled(enabled)
     end
-    if controls.showCCBadgeLabel then
-        controls.showCCBadgeLabel:SetFontObject(fontObj)
+    if label then
+        label:SetFontObject(enabled and "GameFontNormal" or "GameFontDisable")
     end
-    if controls.showIdleBadgeLabel then
-        controls.showIdleBadgeLabel:SetFontObject(fontObj)
+end
+
+local function SyncDependentControls(enabled)
+    local isEnabled = not not enabled
+    SetDependentCheckboxEnabled(controls.hidePetNameplate, controls.hidePetNameplateLabel, isEnabled)
+    SetDependentCheckboxEnabled(controls.showCCBadge, controls.showCCBadgeLabel, isEnabled)
+    SetDependentCheckboxEnabled(controls.showIdleBadge, controls.showIdleBadgeLabel, isEnabled)
+    SetDependentCheckboxEnabled(controls.pulseOnStateChange, controls.pulseOnStateChangeLabel, isEnabled)
+    SetDependentCheckboxEnabled(controls.fallbackEnabled, controls.fallbackEnabledLabel, isEnabled)
+
+    if controls.iconStyle and controls.iconStyle.SetEnabled then
+        controls.iconStyle:SetEnabled(isEnabled)
     end
-    if controls.pulseOnStateChangeLabel then
-        controls.pulseOnStateChangeLabel:SetFontObject(fontObj)
+    if controls.extraPetsMode and controls.extraPetsMode.SetEnabled then
+        controls.extraPetsMode:SetEnabled(isEnabled)
     end
-    if controls.fallbackEnabledLabel then
-        controls.fallbackEnabledLabel:SetFontObject(fontObj)
+
+    if controls.size and controls.size.SetEnabled then
+        controls.size:SetEnabled(isEnabled)
     end
+    if controls.offsetY and controls.offsetY.SetEnabled then
+        controls.offsetY:SetEnabled(isEnabled)
+    end
+    if controls.offsetX and controls.offsetX.SetEnabled then
+        controls.offsetX:SetEnabled(isEnabled)
+    end
+    if controls.opacity and controls.opacity.SetEnabled then
+        controls.opacity:SetEnabled(isEnabled)
+    end
+    if controls.lowHealth and controls.lowHealth.SetEnabled then
+        controls.lowHealth:SetEnabled(isEnabled)
+    end
+
     SyncFallbackControlsUI()
 end
 
@@ -1216,7 +1285,7 @@ function PS.RefreshOptionsUI()
     if controls.fallbackEnabled then
         controls.fallbackEnabled:SetChecked(db.fallbackEnabled)
     end
-    SyncDependentCheckboxLabels(db.enabled)
+    SyncDependentControls(db.enabled)
     controls.iconStyle.text:SetText(GetIconStyleLabel(db.iconStyle))
     if controls.extraPetsMode then
         controls.extraPetsMode.text:SetText(GetExtraPetsLabel(db.extraPetsMode))
@@ -1415,7 +1484,7 @@ function PS.InitOptions()
         CloseDropdownMenu()
         local checked = self:GetChecked()
         PS.SetSetting("enabled", checked)
-        SyncDependentCheckboxLabels(checked)
+        SyncDependentControls(checked)
     end)
     controls.enabled = enableCheck
 

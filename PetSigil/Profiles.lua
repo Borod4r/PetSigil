@@ -465,6 +465,57 @@ function PS.SelectProfile(name)
     return true
 end
 
+local function BuildCopyNameCandidate(base, suffix)
+    local maxBase = PS.MAX_PROFILE_NAME_LENGTH - #suffix
+    if maxBase < 1 then
+        return string.sub(suffix, 1, PS.MAX_PROFILE_NAME_LENGTH)
+    end
+    local clipped = base
+    if #clipped > maxBase then
+        clipped = TrimProfileName(string.sub(clipped, 1, maxBase))
+    end
+    if clipped == "" then
+        clipped = string.sub("Profile", 1, maxBase)
+    end
+    return clipped .. suffix
+end
+
+function PS.GetSuggestedCopyProfileName(sourceName)
+    if not PS.db then
+        PS.InitDB()
+    end
+
+    local raw = (type(sourceName) == "string" and sourceName ~= "")
+        and sourceName
+        or PS.GetActiveProfileName()
+        or PS.DEFAULT_PROFILE_NAME
+    local base = TrimProfileName(raw)
+    if base == "" then
+        base = PS.DEFAULT_PROFILE_NAME
+    end
+
+    -- Avoid stacking "Copy Copy" when copying an existing copy
+    local stripped = string.gsub(base, "%s+[Cc][Oo][Pp][Yy]%s*%d*$", "")
+    stripped = TrimProfileName(stripped)
+    if stripped ~= "" then
+        base = stripped
+    end
+
+    local first = BuildCopyNameCandidate(base, " Copy")
+    if not ProfileNameExistsInsensitive(first) then
+        return first
+    end
+
+    for n = 2, 999 do
+        local candidate = BuildCopyNameCandidate(base, " Copy " .. n)
+        if not ProfileNameExistsInsensitive(candidate) then
+            return candidate
+        end
+    end
+
+    return first
+end
+
 function PS.CreateProfile(rawName, copyCurrent)
     if not PS.db then
         PS.InitDB()
