@@ -53,6 +53,7 @@ local function AcquireEntry()
         beacon = beacon,
         unit = nil,
         plate = nil,
+        guid = nil,
         appliedSize = nil,
         anchoredPlate = nil,
         anchoredOffsetX = nil,
@@ -79,6 +80,7 @@ local function ReleaseEntry(unit)
 
     entry.unit = nil
     entry.plate = nil
+    entry.guid = nil
     entry.anchoredPlate = nil
     entry.anchoredOffsetX = nil
     entry.anchoredOffsetY = nil
@@ -99,14 +101,46 @@ local function ReleaseAllEntries()
     end
 end
 
-local function GetPortraitKey(unit, plate)
-    if UnitGUID then
-        local ok, guid = pcall(UnitGUID, unit)
-        if ok and PS.IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
-            return unit .. ":" .. guid
-        end
+local function GetSafeUnitGUID(unit)
+    if not UnitGUID then
+        return nil
+    end
+    local ok, guid = pcall(UnitGUID, unit)
+    if ok and PS.IsSafeValue(guid) and type(guid) == "string" and guid ~= "" then
+        return guid
+    end
+    return nil
+end
+
+local function GetPortraitKey(unit, plate, guid)
+    local resolvedGUID = guid or GetSafeUnitGUID(unit)
+    if resolvedGUID then
+        return unit .. ":" .. resolvedGUID
     end
     return unit .. ":" .. tostring(plate)
+end
+
+local function SyncSecondaryEntryIdentity(entry, plate, unitGUID, db)
+    local plateChanged = (entry.plate ~= plate)
+    local guidChanged = (unitGUID ~= nil and entry.guid ~= nil and entry.guid ~= unitGUID)
+    if plateChanged or guidChanged then
+        if plateChanged and entry.plate then
+            PS.RestoreNamePlate(entry.plate)
+        end
+        if plateChanged and db and db.hidePetNameplate then
+            PS.SuppressNamePlate(plate, "secondary")
+        end
+        entry.beacon:ResetTransitionTracking()
+        entry.beacon:StopPulse()
+        entry.plate = plate
+        entry.guid = unitGUID
+        entry.portraitKey = nil
+        return true
+    end
+    if unitGUID ~= nil and entry.guid == nil then
+        entry.guid = unitGUID
+    end
+    return false
 end
 
 local function ApplySecondaryIcon(entry, db, forcePortrait)
@@ -122,7 +156,7 @@ local function ApplySecondaryIcon(entry, db, forcePortrait)
         return
     end
 
-    local key = GetPortraitKey(entry.unit, entry.plate)
+    local key = GetPortraitKey(entry.unit, entry.plate, entry.guid)
     if not forcePortrait and entry.usingPortrait and entry.portraitKey == key then
         return
     end
@@ -282,20 +316,17 @@ function PS.RefreshSecondaryBeacons(forceLayout)
         end
 
         local entry = activeEntries[unit]
+        local unitGUID = GetSafeUnitGUID(unit)
         local isNew = false
         if not entry then
             entry = AcquireEntry()
             entry.unit = unit
             entry.plate = plate
+            entry.guid = unitGUID
             activeEntries[unit] = entry
             isNew = true
-        elseif entry.plate ~= plate then
-            if entry.plate then
-                PS.RestoreNamePlate(entry.plate)
-            end
-            entry.plate = plate
-            entry.portraitKey = nil
-            isNew = true
+        else
+            isNew = SyncSecondaryEntryIdentity(entry, plate, unitGUID, db)
         end
 
         UpdateSecondaryEntry(entry, db, forceLayout or isNew, isNew)
@@ -329,17 +360,35 @@ function PS.RefreshSecondaryUnit(unit)
     if not entry then
         return
     end
-    if not (PS.IsLivePlateVisible(entry.plate) and PS.IsOwnedSecondaryPetUnit(unit)) then
+    local livePlate = entry.plate
+    if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+        local okPlate, currentPlate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+        if okPlate and currentPlate then
+            livePlate = currentPlate
+        end
+    end
+    if livePlate == PS.petPlate or not (PS.IsLivePlateVisible(livePlate) and PS.IsOwnedSecondaryPetUnit(unit, livePlate)) then
         local oldPlate = ReleaseEntry(unit)
         if oldPlate then
             PS.RestoreNamePlate(oldPlate)
+        end
+        if PS.SyncSecondaryUnitEvents then
+            PS.SyncSecondaryUnitEvents()
         end
         if PS.SyncTickerState then
             PS.SyncTickerState()
         end
         return
     end
-    UpdateSecondaryEntry(entry, PS.db, false, false)
+    local unitGUID = GetSafeUnitGUID(unit)
+    local swapped = SyncSecondaryEntryIdentity(entry, livePlate, unitGUID, PS.db)
+    UpdateSecondaryEntry(entry, PS.db, swapped, swapped)
+    if swapped and C_Timer and C_Timer.After then
+        local spawnedUnit = unit
+        C_Timer.After(0.15, function()
+            PS.RefreshSecondaryPortrait(spawnedUnit)
+        end)
+    end
 end
 
 function PS.RefreshSecondaryPortrait(unit)
