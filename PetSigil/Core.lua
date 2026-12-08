@@ -1504,6 +1504,27 @@ function PS.GetFriendlyNameplateStatus()
         return "FORBIDDEN", "|cffffa834Instance Restriction:|r Friendly nameplates are restricted by the client in this instance."
     end
 
+    local extraMode = (PS.db and PS.db.extraPetsMode) or PS.DEFAULTS.extraPetsMode
+    if extraMode == PS.EXTRA_PETS_BEACON then
+        local guardiansOn = GetOptionalCVarBool("nameplateShowFriendlyGuardians")
+        local guardiansOff = (guardiansOn == false)
+        local minionsOff = (minionsOn == false)
+        if guardiansOff or minionsOff then
+            local missingLabel
+            if guardiansOff and minionsOff then
+                missingLabel = "Friendly Guardian & Minion Nameplates"
+            elseif guardiansOff then
+                missingLabel = "Friendly Guardian Nameplates"
+            else
+                missingLabel = "Friendly Minion Nameplates"
+            end
+            if euiNP then
+                return "GUARDIANS_DISABLED", "|cff4dff79Primary Pet: Active|r — |cffffa834" .. missingLabel .. ": Disabled|r. Enable in EllesmereUI (/eui) or WoW Options for secondary pet beacons."
+            end
+            return "GUARDIANS_DISABLED", "|cff4dff79Primary Pet: Active|r — |cffffa834" .. missingLabel .. ": Disabled|r. Enable in WoW Options for secondary pet beacons."
+        end
+    end
+
     local hidePet = PS.db and PS.db.hidePetNameplate
     if euiNP then
         if hidePet then
