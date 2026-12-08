@@ -201,32 +201,63 @@ local PET_SIGNATURE_SPELLS = {
 
 local PHASE_SHIFT_SPELL_ID = 4511
 
--- Fallback loss-of-control spell IDs when HARMFUL|CROWD_CONTROL filter is unavailable
+-- Base loss-of-control / root spell IDs for WoW Forever when HARMFUL|CROWD_CONTROL is unavailable.
+-- Localized spell names are resolved lazily from these base IDs so higher ranks and
+-- alternate variant/proc spell IDs sharing the same name are matched automatically.
 local FALLBACK_CC_SPELL_IDS = {
-    [118] = true,   -- Polymorph
-    [339] = true,   -- Entangling Roots
-    [408] = true,   -- Kidney Shot
-    [710] = true,   -- Banish
-    [853] = true,   -- Hammer of Justice
-    [1513] = true,  -- Scare Beast
-    [1776] = true,  -- Gouge
-    [1833] = true,  -- Cheap Shot
-    [2094] = true,  -- Blind
-    [2637] = true,  -- Hibernate
-    [3355] = true,  -- Freezing Trap
-    [5211] = true,  -- Bash
-    [5246] = true,  -- Intimidating Shout
-    [5484] = true,  -- Howl of Terror
-    [5782] = true,  -- Fear
-    [6358] = true,  -- Seduction
-    [6770] = true,  -- Sap
-    [6789] = true,  -- Death Coil
-    [8122] = true,  -- Psychic Scream
-    [9005] = true,  -- Pounce
-    [18647] = true, -- Banish (Rank 2)
-    [19503] = true, -- Scatter Shot
-    [20066] = true, -- Repentance
-    [33786] = true, -- Cyclone
+    -- Mage
+    118,   -- Polymorph (covers all ranks and variants sharing the base name)
+    28271, -- Polymorph: Turtle
+    28272, -- Polymorph: Pig
+    122,   -- Frost Nova
+    12355, -- Impact
+    12494, -- Frostbite
+    -- Druid
+    339,   -- Entangling Roots (covers all ranks and Nature's Grasp)
+    2637,  -- Hibernate
+    5211,  -- Bash
+    9005,  -- Pounce
+    19675, -- Feral Charge Effect
+    33786, -- Cyclone
+    -- Rogue
+    408,   -- Kidney Shot
+    1776,  -- Gouge
+    1833,  -- Cheap Shot
+    2094,  -- Blind
+    6770,  -- Sap
+    -- Warlock
+    710,   -- Banish
+    18647, -- Banish (Rank 2)
+    5484,  -- Howl of Terror
+    5782,  -- Fear
+    6358,  -- Seduction
+    6789,  -- Death Coil
+    22703, -- Inferno Effect
+    -- Paladin
+    853,   -- Hammer of Justice
+    2878,  -- Turn Undead
+    10326, -- Turn Evil
+    20066, -- Repentance
+    -- Hunter
+    1513,  -- Scare Beast
+    3355,  -- Freezing Trap Effect
+    19185, -- Entrapment
+    19306, -- Counterattack
+    19503, -- Scatter Shot
+    24394, -- Intimidation (stun debuff)
+    -- Priest
+    8122,  -- Psychic Scream
+    9484,  -- Shackle Undead
+    15269, -- Blackout
+    -- Warrior
+    5246,  -- Intimidating Shout
+    5530,  -- Mace Stun Effect
+    7922,  -- Charge Stun
+    12798, -- Revenge Stun
+    12809, -- Concussion Blow
+    20253, -- Intercept Stun
+    -- Racial
+    20549, -- War Stomp
 }
 
 local NON_OFFENSIVE_PET_SPELL_IDS = {
@@ -265,6 +296,12 @@ local signatureSpellsNextRetry = 0
 local nonOffensivePetSpellIDs = {}
 local nonOffensivePetSpellNames = {}
 local nonOffensiveSpellsBuilt = false
+local fallbackCCSpellIDs = {}
+local fallbackCCSpellNames = {}
+local fallbackCCSpellsBuilt = false
+local fallbackCCSpellsRetryCount = 0
+local fallbackCCSpellsNextRetry = 0
+local fallbackCCSpellsLastResolved = 0
 local cachedPhaseShiftName = nil
 local cachedDemonGUID = nil
 local cachedDemonKey = nil
@@ -428,6 +465,51 @@ local function IsNonOffensivePetSpell(spellName, spellID)
         return true
     end
     if IsSafeValue(spellName) and nonOffensivePetSpellNames[spellName] then
+        return true
+    end
+    return false
+end
+
+local function BuildFallbackCCSpellLookup()
+    if fallbackCCSpellsBuilt then
+        return
+    end
+
+    local now = GetTime and GetTime() or 0
+    if fallbackCCSpellsRetryCount > 0 and now < fallbackCCSpellsNextRetry then
+        return
+    end
+
+    local total = #FALLBACK_CC_SPELL_IDS
+    local resolved = 0
+    for i = 1, total do
+        local spellID = FALLBACK_CC_SPELL_IDS[i]
+        fallbackCCSpellIDs[spellID] = true
+        local spellName = GetSpellNameSafe(spellID)
+        if IsSafeValue(spellName) and type(spellName) == "string" and spellName ~= "" then
+            fallbackCCSpellNames[spellName] = true
+            resolved = resolved + 1
+        end
+    end
+
+    if resolved >= total or (resolved > 0 and fallbackCCSpellsRetryCount >= 1 and resolved == fallbackCCSpellsLastResolved) then
+        fallbackCCSpellsBuilt = true
+    else
+        fallbackCCSpellsLastResolved = resolved
+        fallbackCCSpellsRetryCount = fallbackCCSpellsRetryCount + 1
+        fallbackCCSpellsNextRetry = now + 2.0
+        if fallbackCCSpellsRetryCount >= 5 then
+            fallbackCCSpellsBuilt = true
+        end
+    end
+end
+
+local function IsFallbackCCSpell(spellName, spellID)
+    BuildFallbackCCSpellLookup()
+    if IsSafeValue(spellID) and spellID and fallbackCCSpellIDs[spellID] then
+        return true
+    end
+    if IsSafeValue(spellName) and type(spellName) == "string" and fallbackCCSpellNames[spellName] then
         return true
     end
     return false
@@ -1192,17 +1274,17 @@ function PS.IsUnitCrowdControlled(unit)
             if not ok or not aura then
                 break
             end
-            if IsSafeValue(aura.spellId) and aura.spellId and FALLBACK_CC_SPELL_IDS[aura.spellId] then
+            if IsFallbackCCSpell(aura.name, aura.spellId) then
                 return true
             end
         end
     elseif UnitDebuff then
         for i = 1, 40 do
             local ok, name, _, _, _, _, _, _, _, _, spellID = pcall(UnitDebuff, targetUnit, i)
-            if not ok or not name then
+            if not ok or (IsSafeValue(name) and not name) then
                 break
             end
-            if IsSafeValue(spellID) and spellID and FALLBACK_CC_SPELL_IDS[spellID] then
+            if IsFallbackCCSpell(name, spellID) then
                 return true
             end
         end
