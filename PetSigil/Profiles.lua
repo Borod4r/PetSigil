@@ -410,10 +410,6 @@ function PS.SetLastUnmountedStance(stance)
     PetSigilDB.charState[charKey].lastUnmountedPassive = isPassive
 end
 
-function PS.SetLastUnmountedPassive(isPassive)
-    PS.SetLastUnmountedStance((isPassive == true) and PS.STANCES.PASSIVE or PS.STANCES.ASSIST)
-end
-
 function PS.GetActiveProfileName()
     if not PS.db then
         PS.InitDB()

@@ -367,16 +367,6 @@ function PS.HasSuppressedPlatesWithTag(tag)
     return false
 end
 
-function PS.RestoreAllNamePlates()
-    local platesToRestore = {}
-    for plate in pairs(suppressedPlates) do
-        platesToRestore[#platesToRestore + 1] = plate
-    end
-    for i = 1, #platesToRestore do
-        PS.RestoreNamePlate(platesToRestore[i])
-    end
-end
-
 local function SuppressChildren(plate, ...)
     for i = 1, select("#", ...) do
         local child = select(i, ...)

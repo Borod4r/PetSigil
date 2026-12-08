@@ -786,16 +786,6 @@ local function ReadPetActionBarSnapshot()
     return nil, false, attackActive, attackSafe
 end
 
-function PS.IsPetPassive()
-    local stance = ReadPetActionBarSnapshot()
-    return stance == PS.STANCES.PASSIVE
-end
-
-function PS.IsPetDefensive()
-    local stance = ReadPetActionBarSnapshot()
-    return stance == PS.STANCES.DEFENSIVE
-end
-
 function PS.IsPlayerMounted()
     if IsMounted then
         local ok, mounted = pcall(IsMounted)
@@ -870,16 +860,6 @@ function PS.SyncMountedPetState(preLiveStance, preFoundToken)
     return false, liveStance or PS.STANCES.ASSIST
 end
 
-function PS.GetEffectivePetStance()
-    local _, stance = PS.SyncMountedPetState()
-    return stance
-end
-
-function PS.GetEffectivePetPassive()
-    local _, stance = PS.SyncMountedPetState()
-    return stance == PS.STANCES.PASSIVE
-end
-
 function PS.GetUnitLowHealthState(unit)
     local targetUnit = unit or "pet"
     local threshold = PS.db and PS.db.lowHealthThreshold or PS.DEFAULTS.lowHealthThreshold
@@ -908,11 +888,6 @@ end
 
 function PS.GetPetLowHealthState()
     return PS.GetUnitLowHealthState("pet")
-end
-
-function PS.IsPetLowHealth()
-    local isLow = PS.GetPetLowHealthState()
-    return isLow
 end
 
 function PS.EvaluateSecretLowHealthAlphas(baseAlpha, unit)
