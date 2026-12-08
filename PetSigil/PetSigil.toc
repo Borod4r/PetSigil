@@ -11,5 +11,7 @@ Profiles.lua
 NamePlates.lua
 Beacon.lua
 SecondaryPets.lua
+OptionsWidgets.lua
+OptionsPreview.lua
 Options.lua
 Events.lua
